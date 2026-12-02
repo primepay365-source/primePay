@@ -98,4 +98,11 @@ public class OtpVerification {
         resendCount++;
         createdAt = OffsetDateTime.now();
     }
+
+    /** A fresh code on a possibly different channel (the user switched between email and mobile on the OTP screen). */
+    void reissue(String newChannel, String newDestinationMasked, String newCodeHash, OffsetDateTime newExpiry) {
+        this.channel = newChannel;
+        this.destinationMasked = newDestinationMasked;
+        reissue(newCodeHash, newExpiry);
+    }
 }

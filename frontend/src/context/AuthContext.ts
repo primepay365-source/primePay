@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { CurrentUser, LoginChallenge } from '../types/auth'
+import type { CurrentUser, LoginChallenge, OtpChannel } from '../types/auth'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous'
 export type SignOutReason = 'manual' | 'expired'
@@ -14,6 +14,8 @@ export interface AuthContextValue {
   /** Step 2: the code. Signs in and returns the user. */
   completeLogin: (challengeId: string, otp: string) => Promise<CurrentUser>
   resendLoginCode: (challengeId: string) => Promise<LoginChallenge>
+  /** Send the code to a chosen channel (email or mobile) for the current challenge. */
+  sendLoginCode: (challengeId: string, channel: OtpChannel) => Promise<LoginChallenge>
   logout: (reason?: SignOutReason) => void
 }
 

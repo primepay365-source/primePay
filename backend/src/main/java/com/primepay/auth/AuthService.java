@@ -135,7 +135,51 @@ public class AuthService {
         delivery.deliver(contact.channel(), contact.value(), code, "sign-in", codeTtl);
         audit.recordIndependent(account.getId(), account.getAccountCode(), "LOGIN_OTP_SENT", "USER", account.getAccountCode(),
                 AuditService.SUCCESS, "channel=" + contact.channel() + " to " + masked);
-        return challengeView(challenge);
+        return challengeView(challenge, account);
+    }
+
+    /**
+     * Sends a fresh sign-in code on the chosen channel (EMAIL or SMS) for an existing challenge, so the user can
+     * pick email or mobile on the OTP screen. A same-channel re-request waits for the cooldown; switching channel
+     * is allowed right away. Total codes per challenge are capped by {@code max-resends}.
+     */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public LoginChallengeResponse sendLoginCode(String challengeId, String channelName) {
+        OffsetDateTime now = OffsetDateTime.now();
+        OtpVerification challenge = otps.findByChallengeRefAndPurpose(challengeId, LOGIN)
+                .filter(c -> c.getConsumedAt() == null)
+                .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_FAILED, "This sign-in has expired. Enter your email or mobile and password again."));
+        OtpChannel channel;
+        try {
+            channel = OtpChannel.valueOf(channelName == null ? "" : channelName.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Choose email or mobile.");
+        }
+        AccountUser user = users.findByAccount_Id(challenge.getAccountId()).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
+        requireActive(user);
+        AgentAccount account = user.getAccount();
+        String destination = channel == OtpChannel.EMAIL ? account.getEmail() : account.getMobile();
+        if (destination == null || destination.isBlank()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, channel == OtpChannel.EMAIL
+                    ? "This account has no email address on file. Use your mobile number instead."
+                    : "This account has no mobile number on file. Use your email instead.");
+        }
+        if (channel.name().equals(challenge.getChannel())) { // same channel: honour the resend cooldown
+            long wait = Duration.between(now, challenge.getCreatedAt().plus(resendInterval)).toSeconds();
+            if (wait > 0) {
+                throw new BusinessException(ErrorCode.RATE_LIMITED, "You can ask for a new code in " + wait + " seconds.");
+            }
+        }
+        if (challenge.getResendCount() >= maxResends) {
+            throw new BusinessException(ErrorCode.RATE_LIMITED, "No more codes for this sign-in. Enter your email or mobile and password again.");
+        }
+        String code = newCode();
+        String masked = OtpDeliveryService.mask(channel, destination);
+        challenge.reissue(channel.name(), masked, passwordEncoder.encode(code), now.plus(codeTtl));
+        delivery.deliver(channel, destination, code, "sign-in", codeTtl);
+        audit.recordIndependent(account.getId(), account.getAccountCode(), "LOGIN_OTP_SENT", "USER",
+                account.getAccountCode(), AuditService.SUCCESS, "sent by " + channel + " to " + masked);
+        return challengeView(challenge, account);
     }
 
     // ------------------------------------------------------------------ sign-in step 2
@@ -170,30 +214,13 @@ public class AuthService {
         return issueToken(user);
     }
 
-    /** A new code for the same challenge, at most every {@code resend-interval} and {@code max-resends} times. */
+    /** A new code for the same challenge on its current channel, at most every {@code resend-interval} and {@code max-resends} times. */
     @Transactional(noRollbackFor = BusinessException.class)
     public LoginChallengeResponse resendLogin(String challengeId) {
-        OffsetDateTime now = OffsetDateTime.now();
         OtpVerification challenge = otps.findByChallengeRefAndPurpose(challengeId, LOGIN)
                 .filter(c -> c.getConsumedAt() == null)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VALIDATION_FAILED, "This sign-in has expired. Enter your email or mobile and password again."));
-        long wait = Duration.between(now, challenge.getCreatedAt().plus(resendInterval)).toSeconds();
-        if (wait > 0) {
-            throw new BusinessException(ErrorCode.RATE_LIMITED, "You can ask for a new code in " + wait + " seconds.");
-        }
-        if (challenge.getResendCount() >= maxResends) {
-            throw new BusinessException(ErrorCode.RATE_LIMITED, "No more codes for this sign-in. Enter your email or mobile and password again.");
-        }
-        AccountUser user = users.findByAccount_Id(challenge.getAccountId()).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
-        requireActive(user);
-        OtpChannel channel = OtpChannel.valueOf(challenge.getChannel());
-        String destination = channel == OtpChannel.EMAIL ? user.getAccount().getEmail() : user.getAccount().getMobile();
-        String code = newCode();
-        challenge.reissue(passwordEncoder.encode(code), now.plus(codeTtl));
-        delivery.deliver(channel, destination, code, "sign-in", codeTtl);
-        audit.recordIndependent(user.getAccount().getId(), user.getAccount().getAccountCode(), "LOGIN_OTP_SENT", "USER",
-                user.getAccount().getAccountCode(), AuditService.SUCCESS, "resent by " + channel + " to " + challenge.getDestinationMasked());
-        return challengeView(challenge);
+        return sendLoginCode(challengeId, challenge.getChannel());
     }
 
     @Transactional(readOnly = true)
@@ -331,10 +358,12 @@ public class AuthService {
         return new LoginResponse(token, "Bearer", expiresAt, AccountResponse.from(user.getAccount()));
     }
 
-    private LoginChallengeResponse challengeView(OtpVerification c) {
+    private LoginChallengeResponse challengeView(OtpVerification c, AgentAccount account) {
         int wait = (int) Math.max(0, Duration.between(OffsetDateTime.now(), c.getCreatedAt().plus(resendInterval)).toSeconds());
+        String emailMasked = account.getEmail() == null || account.getEmail().isBlank() ? null : ContactNormalizer.maskEmail(account.getEmail());
+        String mobileMasked = account.getMobile() == null || account.getMobile().isBlank() ? null : ContactNormalizer.maskMobile(account.getMobile());
         return new LoginChallengeResponse(c.getChallengeRef(), c.getChannel(), c.getDestinationMasked(), c.getExpiresAt(),
-                codeLength, wait, Math.max(0, maxResends - c.getResendCount()));
+                codeLength, wait, Math.max(0, maxResends - c.getResendCount()), emailMasked, mobileMasked);
     }
 
     private String newCode() {

@@ -3,14 +3,20 @@ export type Role = (typeof ROLES)[number]
 
 /** Body of POST /api/v1/auth/login (returned unwrapped until Phase 3). */
 /** Sign-in step 1 result: the password was right and a one-time code was sent. */
+export type OtpChannel = 'EMAIL' | 'SMS'
+
 export interface LoginChallenge {
   challengeId: string
-  channel: 'EMAIL' | 'SMS'
+  channel: OtpChannel
   destination: string
   expiresAt: string
   codeLength: number
   resendAfterSeconds: number
   resendsLeft: number
+  /** Masked email on the account, if any — the "Email OTP" option is offered only when present. */
+  emailMasked?: string | null
+  /** Masked mobile on the account, if any — the "Mobile OTP" option is offered only when present. */
+  mobileMasked?: string | null
 }
 
 export interface LoginResponse {

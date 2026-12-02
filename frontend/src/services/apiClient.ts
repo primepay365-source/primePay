@@ -34,6 +34,15 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler
 }
 
+let onApiError: ((error: ApiError) => void) | null = null
+
+/** The ErrorProvider registers this so every API/network error surfaces in one consistent popup. */
+export function setApiErrorHandler(handler: ((error: ApiError) => void) | null) {
+  onApiError = handler
+}
+
+const isLoginUrl = (url?: string) => /\/auth\/login(\/verify|\/resend|\/send)?$/.test(url ?? '')
+
 apiClient.interceptors.request.use((config) => {
   const session = sessionStore.read()
   if (session) config.headers.set('Authorization', `Bearer ${session.accessToken}`)
@@ -43,7 +52,13 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiEnvelope<unknown>>) => {
-    throw toApiError(error)
+    const apiError = toApiError(error)
+    // Surface every failure in the global popup, except an expired mid-session token (handled as a sign-out)
+    // and calls that opt out with `skipGlobalError` (e.g. the silent session-restore check).
+    const handledAsLogout = apiError.status === 401 && !isLoginUrl(error.config?.url)
+    const skip = (error.config as { skipGlobalError?: boolean } | undefined)?.skipGlobalError === true
+    if (!handledAsLogout && !skip) onApiError?.(apiError)
+    throw apiError
   },
 )
 
@@ -52,8 +67,7 @@ export function toApiError(error: AxiosError<ApiEnvelope<unknown>>): ApiError {
     return new ApiError(0, 'NETWORK_ERROR', "Can't reach PrimePay. Check your connection and try again.")
   }
   const { status, data } = error.response
-  const isLogin = /\/auth\/login(\/verify|\/resend)?$/.test(error.config?.url ?? '')
-  if (status === 401 && !isLogin) onUnauthorized?.()
+  if (status === 401 && !isLoginUrl(error.config?.url)) onUnauthorized?.()
   const body = data?.error
   return new ApiError(
     status,

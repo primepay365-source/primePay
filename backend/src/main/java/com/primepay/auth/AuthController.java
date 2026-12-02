@@ -50,11 +50,22 @@ public class AuthController {
     public record ResendBody(@NotBlank @Size(max = 64) String challengeId) {
     }
 
-    @Operation(summary = "Send a new code for the same sign-in (rate limited)")
+    @Operation(summary = "Send a new code for the same sign-in on its current channel (rate limited)")
     @PostMapping("/login/resend")
     public ApiResponse<LoginChallengeResponse> resendLogin(@Valid @RequestBody ResendBody body) {
         LoginChallengeResponse challenge = authService.resendLogin(body.challengeId());
         return ApiResponse.ok(challenge, "New code sent to " + challenge.destination());
+    }
+
+    public record SendCodeBody(@NotBlank @Size(max = 64) String challengeId,
+                               @NotBlank @Pattern(regexp = "EMAIL|SMS", message = "Choose email or mobile") String channel) {
+    }
+
+    @Operation(summary = "Send the sign-in code to a chosen channel (EMAIL or SMS) for an existing challenge")
+    @PostMapping("/login/send")
+    public ApiResponse<LoginChallengeResponse> sendLoginCode(@Valid @RequestBody SendCodeBody body) {
+        LoginChallengeResponse challenge = authService.sendLoginCode(body.challengeId(), body.channel());
+        return ApiResponse.ok(challenge, "Code sent to " + challenge.destination());
     }
 
     @Operation(summary = "The signed-in user, role and status")

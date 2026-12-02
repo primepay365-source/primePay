@@ -51,8 +51,34 @@ class AuthApiTest {
                 .andExpect(jsonPath("$.data.channel").value("EMAIL"))
                 .andExpect(jsonPath("$.data.destination").value("a•••@primepay.local"))
                 .andExpect(jsonPath("$.data.codeLength").value(6))
+                // Both delivery options are offered on the OTP screen, since the account has an email and a mobile.
+                .andExpect(jsonPath("$.data.emailMasked").value("a•••@primepay.local"))
+                .andExpect(jsonPath("$.data.mobileMasked").value("+91 ••••••" + ADMIN_MOBILE.substring(ADMIN_MOBILE.length() - 4)))
                 .andExpect(jsonPath("$.accessToken").doesNotExist())
                 .andExpect(jsonPath("$.data.accessToken").doesNotExist());
+    }
+
+    @Test
+    void canSwitchToMobileOtpThenVerifiesWithTheSmsCode() throws Exception {
+        String challenge = challenge(ADMIN, PASSWORD); // step 1 sends the code by email
+        // The user picks "Mobile OTP": the code is reissued by SMS to the account's registered mobile.
+        mvc.perform(post("/api/v1/auth/login/send").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"challengeId\":\"" + challenge + "\",\"channel\":\"SMS\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.channel").value("SMS"))
+                .andExpect(jsonPath("$.data.destination").value("+91 ••••••" + ADMIN_MOBILE.substring(ADMIN_MOBILE.length() - 4)));
+        // The SMS code (not the earlier email code) now signs the user in.
+        mvc.perform(post("/api/v1/auth/login/verify").contentType(MediaType.APPLICATION_JSON).content(verifyBody(challenge, otps.codeFor(ADMIN_MOBILE))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken", notNullValue()));
+    }
+
+    @Test
+    void sendRejectsAnUnknownChannel() throws Exception {
+        String challenge = challenge(ADMIN, PASSWORD);
+        mvc.perform(post("/api/v1/auth/login/send").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"challengeId\":\"" + challenge + "\",\"channel\":\"CARRIER_PIGEON\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

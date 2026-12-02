@@ -33,6 +33,7 @@ public class SecurityConfig {
             "/api/v1/auth/login",
             "/api/v1/auth/login/verify",
             "/api/v1/auth/login/resend",
+            "/api/v1/auth/login/send",
             "/api/v1/auth/forgot-password",
             "/api/v1/auth/reset-password",
             "/actuator/health",

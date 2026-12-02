@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from 'axios'
 import type { ApiEnvelope, PageResponse } from '../types/api'
 import { apiClient, unwrap } from './apiClient'
 
@@ -10,8 +11,10 @@ function clean(params?: Params) {
 
 /** Thin typed wrappers that unwrap the standard { success, data } envelope. */
 export const api = {
+  // Background reads show their failure inline on the page (useApiData), so they opt out of the global error popup.
   async get<T>(url: string, params?: Params): Promise<T> {
-    const { data } = await apiClient.get<ApiEnvelope<T>>(url, { params: clean(params) })
+    const config = { params: clean(params), skipGlobalError: true } as AxiosRequestConfig
+    const { data } = await apiClient.get<ApiEnvelope<T>>(url, config)
     return unwrap(data)
   },
   async page<T>(url: string, params?: Params): Promise<PageResponse<T>> {

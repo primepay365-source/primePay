@@ -7,5 +7,6 @@ import java.time.OffsetDateTime;
  * step 2 (it is not a session and grants nothing on its own).
  */
 public record LoginChallengeResponse(String challengeId, String channel, String destination, OffsetDateTime expiresAt,
-                                     int codeLength, int resendAfterSeconds, int resendsLeft) {
+                                     int codeLength, int resendAfterSeconds, int resendsLeft,
+                                     String emailMasked, String mobileMasked) {
 }

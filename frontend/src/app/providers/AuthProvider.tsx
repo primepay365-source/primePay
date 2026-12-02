@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (status !== 'loading') return
     let cancelled = false
     authService
-      .me()
+      .me(true)
       .then((me) => {
         if (cancelled) return
         setUser(me)
@@ -51,6 +51,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const resendLoginCode = useCallback((challengeId: string) => authService.resendLoginCode(challengeId), [])
 
+  const sendLoginCode = useCallback((challengeId: string, channel: Parameters<typeof authService.sendLoginCode>[1]) => authService.sendLoginCode(challengeId, channel), [])
+
   const completeLogin = useCallback(async (challengeId: string, otp: string) => {
     const result = await authService.verifyLogin(challengeId, otp)
     sessionStore.write({ accessToken: result.accessToken, expiresAt: result.expiresAt })
@@ -67,8 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, signOutReason, startLogin, completeLogin, resendLoginCode, logout }),
-    [status, user, signOutReason, startLogin, completeLogin, resendLoginCode, logout],
+    () => ({ status, user, signOutReason, startLogin, completeLogin, resendLoginCode, sendLoginCode, logout }),
+    [status, user, signOutReason, startLogin, completeLogin, resendLoginCode, sendLoginCode, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

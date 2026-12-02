@@ -7,7 +7,7 @@ import { renderApp } from '../../test/renderApp'
 import type { CurrentUser, LoginChallenge } from '../../types/auth'
 
 vi.mock('../../services/authService', () => ({
-  authService: { startLogin: vi.fn(), verifyLogin: vi.fn(), resendLoginCode: vi.fn(), me: vi.fn() },
+  authService: { startLogin: vi.fn(), verifyLogin: vi.fn(), resendLoginCode: vi.fn(), sendLoginCode: vi.fn(), me: vi.fn() },
 }))
 
 const distributor: CurrentUser = {
@@ -21,7 +21,7 @@ const distributor: CurrentUser = {
   canTransact: true,
 }
 
-const challenge = (channel: 'EMAIL' | 'SMS'): LoginChallenge => ({
+const challenge = (channel: 'EMAIL' | 'SMS', both = false): LoginChallenge => ({
   challengeId: 'ch-1',
   channel,
   destination: channel === 'EMAIL' ? 'a•••@example.com' : '+91 ••••••3210',
@@ -29,12 +29,15 @@ const challenge = (channel: 'EMAIL' | 'SMS'): LoginChallenge => ({
   codeLength: 6,
   resendAfterSeconds: 60,
   resendsLeft: 3,
+  emailMasked: both || channel === 'EMAIL' ? 'a•••@example.com' : null,
+  mobileMasked: both || channel === 'SMS' ? '+91 ••••••3210' : null,
 })
 
 describe('LoginPage', () => {
   beforeEach(() => {
     vi.mocked(authService.startLogin).mockReset()
     vi.mocked(authService.verifyLogin).mockReset()
+    vi.mocked(authService.sendLoginCode).mockReset()
     vi.mocked(authService.me).mockReset()
     sessionStorage.clear()
   })
@@ -118,8 +121,39 @@ describe('LoginPage', () => {
     await userEvent.type(await screen.findByLabelText('One-time code'), '000000')
     await userEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('The code is incorrect. 4 attempts left.')
+    // Errors surface in the app-wide popup, with an OK button.
+    expect(await screen.findByText('The code is incorrect. 4 attempts left.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'OK' })).toBeInTheDocument()
     expect(sessionStorage.getItem('primepay.session')).toBeNull()
+  })
+
+  it('lets the user switch to Mobile OTP and verifies the SMS code', async () => {
+    vi.mocked(authService.startLogin).mockResolvedValue(challenge('EMAIL', true))
+    vi.mocked(authService.sendLoginCode).mockResolvedValue(challenge('SMS', true))
+    vi.mocked(authService.verifyLogin).mockResolvedValue({
+      accessToken: 'token-9',
+      tokenType: 'Bearer',
+      expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      account: { id: 7, accountCode: 'PP-DT-3307', displayName: 'Arjun Rao', role: 'DISTRIBUTOR', parentId: 3, active: true, createdAt: '' },
+    })
+    vi.mocked(authService.me).mockResolvedValue(distributor)
+
+    renderApp('/login')
+    await userEvent.type(screen.getByLabelText('Email or mobile number'), 'arjun@example.com')
+    await userEvent.type(screen.getByLabelText('Password'), 'correct-horse')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    // Both options are offered; switch to Mobile and send the code there.
+    await screen.findByRole('button', { name: /Email OTP/ })
+    await userEvent.click(screen.getByRole('button', { name: /Mobile OTP/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Send Mobile OTP' }))
+    expect(authService.sendLoginCode).toHaveBeenCalledWith('ch-1', 'SMS')
+
+    await userEvent.type(await screen.findByLabelText('One-time code'), '654321')
+    await userEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }))
+
+    expect(await screen.findByRole('heading', { level: 1, name: /Arjun Rao/ })).toBeInTheDocument()
+    expect(authService.verifyLogin).toHaveBeenCalledWith('ch-1', '654321')
   })
 
   it('shows the server message when the password is wrong', async () => {
@@ -130,7 +164,7 @@ describe('LoginPage', () => {
     await userEvent.type(screen.getByLabelText('Password'), 'wrong')
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email/mobile or password.')
+    expect(await screen.findByText('Invalid email/mobile or password.')).toBeInTheDocument()
     expect(sessionStorage.getItem('primepay.session')).toBeNull()
   })
 })
