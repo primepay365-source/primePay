@@ -46,6 +46,11 @@ public class OtpDeliveryService {
         try {
             sender.send(channel, destination, code, purpose, validFor);
             log.info("{} code sent by {} to {}", purpose, channel, mask(channel, destination));
+            if (logDeliveryAllowed) {
+                // Dev only (app.otp.log-delivery-allowed=true): also print the code so local testing works even
+                // when it was emailed/SMS'd to an inbox you can't open. Never enabled in production.
+                log.warn("DEV ONLY - {} code for {}: {}", purpose, mask(channel, destination), code);
+            }
         } catch (OtpSender.OtpDeliveryException e) {
             log.error("{} code to {} failed: {}", purpose, mask(channel, destination), e.getMessage());
             throw new BusinessException(ErrorCode.OTP_DELIVERY_FAILED);

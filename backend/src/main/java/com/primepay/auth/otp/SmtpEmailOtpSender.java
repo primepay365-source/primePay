@@ -19,12 +19,14 @@ public class SmtpEmailOtpSender implements OtpSender {
     private final ObjectProvider<JavaMailSender> mailSender;
     private final String host;
     private final String from;
+    private final String password;
 
     public SmtpEmailOtpSender(ObjectProvider<JavaMailSender> mailSender, @Value("${spring.mail.host:}") String host,
-                              @Value("${app.otp.email.from:}") String from) {
+                              @Value("${app.otp.email.from:}") String from, @Value("${spring.mail.password:}") String password) {
         this.mailSender = mailSender;
         this.host = host;
         this.from = from;
+        this.password = password;
     }
 
     @Override
@@ -34,7 +36,9 @@ public class SmtpEmailOtpSender implements OtpSender {
 
     @Override
     public boolean isConfigured() {
-        return !host.isBlank() && !from.isBlank() && mailSender.getIfAvailable() != null;
+        // A blank password means SMTP isn't set up yet: report "not configured" so the app falls back (dev log /
+        // SMS) instead of trying to send and failing Gmail authentication, which would block sign-in.
+        return !host.isBlank() && !from.isBlank() && !password.isBlank() && mailSender.getIfAvailable() != null;
     }
 
     @Override

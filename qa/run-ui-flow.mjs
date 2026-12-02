@@ -5,7 +5,7 @@
 //   node run-ui-flow.mjs            (API on :8080 and web app on :5173 must be running)
 import { chromium } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
 
 const OUT = join(import.meta.dirname, 'out')
@@ -21,6 +21,34 @@ const API = 'http://localhost:8080/api/v1'
 const CHROME = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const RUN = Date.now().toString(36).slice(-4).toUpperCase()
 const NEW_PW = env.QA_NEW_USER_PASSWORD
+
+// Two-step sign-in reads each one-time code from the API log (dev prints it: app.otp.log-delivery-allowed=true).
+// Reading only the log written after a saved position, under a lock, keeps parallel logins from grabbing each
+// other's code. A bare QA username maps to its <username>@example.com (sign-in is by email or mobile, not username).
+const LOG = join(process.env.TEMP || process.env.TMP || '.', 'primepay-api.log')
+const toEmail = (id) => (id.includes('@') ? id : `${id}@example.com`)
+const logSize = () => { try { return statSync(LOG).size } catch { return 0 } }
+function logSince(pos) {
+  try {
+    const size = statSync(LOG).size
+    if (size <= pos) return ''
+    const fd = openSync(LOG, 'r'); const buf = Buffer.alloc(size - pos)
+    readSync(fd, buf, 0, buf.length, pos); closeSync(fd); return buf.toString('utf8')
+  } catch { return '' }
+}
+async function otpSince(pos, tries = 80) {
+  for (let i = 0; i < tries; i++) {
+    const m = [...logSince(pos).matchAll(/code for [^:]*:\s*(\d{4,8})\b/g)]
+    if (m.length) return m[m.length - 1][1]
+    await new Promise((s) => setTimeout(s, 100))
+  }
+  throw new Error('OTP code not found in API log (is the API running in dev with log delivery on?)')
+}
+let loginChain = Promise.resolve()
+const serialize = (fn) => { const p = loginChain.then(fn, fn); loginChain = p.then(() => {}, () => {}); return p }
+// A unique 10-digit mobile per created account (agent_account.mobile is unique; the Oracle DB keeps data between runs).
+let mobileSeq = 0
+const nextMobile = () => '+919' + String((parseInt(RUN, 36) % 1000000000 + mobileSeq++) % 1000000000).padStart(9, '0')
 
 const results = []
 const evidence = { run: RUN, startedAt: new Date().toISOString(), users: [], transactions: [], commission: {}, rules: [], dashboards: {}, screens: [] }
@@ -38,10 +66,19 @@ function blocked(area, test, reason) {
 }
 
 // ---------------------------------------------------------------- API helpers (verification only)
-async function apiLogin(username, password) {
-  const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) })
-  if (!r.ok) throw new Error(`API login failed for ${username}: ${r.status}`)
-  return (await r.json()).accessToken
+async function apiLogin(identifier, password) {
+  return serialize(async () => {
+    const id = toEmail(identifier)
+    const pos = logSize()
+    const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: id, password }) })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(`API login failed for ${id}: ${r.status}`)
+    const otp = await otpSince(pos)
+    const v = await fetch(`${API}/auth/login/verify`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challengeId: j.data.challengeId, otp }) })
+    const vj = await v.json().catch(() => ({}))
+    if (!v.ok) throw new Error(`API verify failed for ${id}: ${v.status}`)
+    return vj.accessToken ?? vj.token
+  })
 }
 async function apiGet(token, path) {
   const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } })
@@ -163,19 +200,34 @@ async function shot(name, title) {
   evidence.screens.push({ file, title })
   return file
 }
+let otpExplained = false
 async function login(username, password, roleLabel) {
+  const id = toEmail(username)
   await go('/login')
-  await caption(`Sign in as ${roleLabel} (${username})`, `Sign in as the ${roleLabel}.`)
-  await page.getByRole('textbox', { name: 'Username or email' }).fill(username)
-  await page.getByRole('textbox', { name: 'Password' }).fill(password)
+  await caption(`Sign in as ${roleLabel} (${id})`, `Sign in as the ${roleLabel}.`)
+  await page.getByRole('textbox', { name: 'Email or mobile number' }).fill(id)
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password)
   await pause(600)
-  await page.getByRole('button', { name: 'Sign in' }).click()
+  const pos = logSize()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('textbox', { name: 'One-time code' }).waitFor()
+  if (!otpExplained) {
+    await caption('Step 2 of sign-in: for security the app sends a one-time code to the account. Enter it to continue.')
+    otpExplained = true
+  } else {
+    await setCaption(currentCaption)
+  }
+  const otp = await otpSince(pos)
+  await page.getByRole('textbox', { name: 'One-time code' }).fill(otp)
+  await pause(700)
+  await page.getByRole('button', { name: 'Verify and sign in' }).click()
   await page.waitForURL('**/dashboard')
   await page.waitForLoadState('networkidle').catch(() => {})
   await setCaption(currentCaption)
   await pause(1500)
 }
 async function signOut() {
+  await go('/dashboard').catch(() => {}) // land on a page that always has the menu, whatever we were viewing
   await page.getByText('Sign out', { exact: true }).click()
   await page.waitForURL('**/login')
   await pause(700)
@@ -218,18 +270,24 @@ async function createUserViaUi(actorLabel, role, roleLabel, expectedOptions, use
   const parentText = await page.getByRole('combobox', { name: /Parent account/ }).textContent()
   const commissionText = await page.getByText(/Commission configuration for a/).locator('..').textContent()
   await page.getByRole('textbox', { name: /^Full name/ }).fill(`QA ${roleLabel} ${RUN}`)
-  await page.getByRole('textbox', { name: /^Mobile number/ }).fill('+919800000001')
+  await page.getByRole('textbox', { name: /^Mobile number/ }).fill(nextMobile())
   await page.getByRole('textbox', { name: /^Email/ }).fill(`${username}@example.com`)
   await page.getByRole('textbox', { name: /^Business name/ }).fill(`QA ${roleLabel} Traders`)
   await page.getByRole('textbox', { name: /^Sign-in username/ }).fill(username)
-  await page.getByRole('textbox', { name: /^Temporary password/ }).fill(NEW_PW)
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(NEW_PW)
+  await page.getByRole('textbox', { name: 'Confirm password', exact: true }).fill(NEW_PW)
   await pause(800)
   await shot(`${username}-filled`, `${actorLabel} · ${roleLabel} details, parent and commission configuration`)
   await page.getByRole('button', { name: 'Save user' }).click()
-  await page.getByText('Account created').waitFor()
+  try {
+    await page.getByText('Account created').waitFor({ timeout: 12000 })
+  } catch {
+    const err = await page.getByRole('alert').first().textContent().catch(() => '')
+    throw new Error(`Create ${roleLabel} failed: ${(err || 'no success and no error message shown').trim().slice(0, 160)}`)
+  }
   await pause(1500)
   const dd = async (label) => page.locator('dl dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]').textContent()
-  const created = { role, roleLabel, username, code: await dd('User ID'), id: Number(await dd('System ID')), parent: await dd('Parent'), createdBy: actorLabel, parentShownInForm: parentText.trim(), commissionShownInForm: commissionText.trim() }
+  const created = { role, roleLabel, username, email: `${username}@example.com`, code: await dd('User ID'), id: Number(await dd('System ID')), parent: await dd('Parent'), createdBy: actorLabel, parentShownInForm: parentText.trim(), commissionShownInForm: commissionText.trim() }
   check('User creation', `${actorLabel} created ${roleLabel}: success message and generated IDs shown`, true, Boolean(created.code && created.id), { actual: `${created.code} · system id ${created.id}` })
   await shot(`${username}-created`, `${actorLabel} · ${roleLabel} created`)
   await page.getByRole('button', { name: 'Done' }).click()
@@ -282,7 +340,7 @@ try {
   check('Commission config', 'An active commission rule exists for Bill payment', true, Boolean(billRule), { actual: billRule ? `${billRule.ruleCode} · ${billRule.calcType} · ${billRule.shares.map((s) => `${s.levelRole} ${s.rate ?? s.fixedAmount}`).join(', ')}` : 'none' })
 
   // 4-5. Admin creates Super Distributor
-  const sd = await createUserViaUi('Platform Admin', 'SUPER_DISTRIBUTOR', 'Super Distributor', ['Super Distributor', 'Master Distributor', 'Distributor', 'Retailer'], `qa.sd.${RUN.toLowerCase()}`)
+  const sd = await createUserViaUi('Platform Admin', 'SUPER_DISTRIBUTOR', 'Super Distributor', ['Platform Admin', 'Super Distributor', 'Master Distributor', 'Distributor', 'Retailer'], `qa.sd.${RUN.toLowerCase()}`)
   check('Hierarchy', 'New Super Distributor is linked to the Platform Admin', true, /LOCAL-ADMIN/.test(sd.parent), { actual: sd.parent })
   await signOut()
 
@@ -380,6 +438,45 @@ try {
   await selfFundViaUi(sd, 'Super Distributor', 'Education', 200000)
   await selfFundViaUi(md, 'Master Distributor', 'Education', 1000)
   await selfFundViaUi(dt, 'Distributor', 'Education', 1000)
+
+  // ---------------------------------------------------------------- Vacant-level rollup (the approved commission change)
+  await (async function rollupDemo() {
+    const amount = 100000
+    const sdBefore = await balanceOf(sd), mdBefore = await balanceOf(md), dtBefore = await balanceOf(dt), dirBefore = await balanceOf(direct)
+    await login(direct.username, NEW_PW, 'Retailer placed directly under the Super Distributor')
+    await go('/add-funds')
+    await caption('A Retailer placed directly under the Super Distributor adds ₹1,00,000. The Master and Distributor levels in between are vacant.',
+      'This retailer sits directly under the Super Distributor, so the Master Distributor and Distributor levels in between are vacant.')
+    await page.getByText('Education', { exact: true }).click()
+    await page.getByRole('textbox', { name: 'Card holder name' }).fill(`QA Rollup ${RUN}`)
+    await page.getByRole('textbox', { name: 'Card number' }).fill('4111111111111111')
+    await page.getByRole('spinbutton', { name: 'Amount (₹)' }).fill(String(amount))
+    await page.getByText(/Credited to your main wallet/).waitFor()
+    await caption('The vacant Master and Distributor shares roll up to the Super Distributor, the nearest upline. The gateway keeps 1%, and the Retailer still keeps 97%.',
+      'Because those levels are vacant, their commission rolls up to the Super Distributor, the nearest upline. The gateway keeps one percent, and the retailer still keeps ninety seven percent.')
+    await pause(2800)
+    await shot('rollup-breakdown', 'Vacant-level rollup · add funds breakdown')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await page.getByText('Secure payment page (simulated gateway)').waitFor()
+    await page.getByRole('button', { name: 'UPI', exact: true }).click()
+    await page.getByRole('textbox', { name: 'UPI ID' }).fill('qa.rollup@okbank')
+    await pause(700)
+    await page.getByRole('button', { name: /^Pay ₹/ }).click()
+    await page.getByText('Approve in your UPI app').waitFor()
+    await pause(900)
+    await page.getByRole('button', { name: 'I have approved it' }).click()
+    await page.getByRole('dialog').waitFor()
+    await pause(2000)
+    await shot('rollup-done', 'Vacant-level rollup · credited')
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+    const sdAfter = await balanceOf(sd), mdAfter = await balanceOf(md), dtAfter = await balanceOf(dt), dirAfter = await balanceOf(direct)
+    check('Vacant-level rollup', 'Retailer directly under the Super Distributor is credited 97% (₹97,000 on ₹1,00,000)', 97000, round2(dirAfter - dirBefore))
+    check('Vacant-level rollup', 'Super Distributor earns its own 0.5% plus the vacant Master and Distributor shares (₹1,500)', 1500, round2(sdAfter - sdBefore))
+    check('Vacant-level rollup', 'Master Distributor is not in this chain and earns nothing', 0, round2(mdAfter - mdBefore))
+    check('Vacant-level rollup', 'Distributor is not in this chain and earns nothing', 0, round2(dtAfter - dtBefore))
+    evidence.commission.rollup = { amount, retailerCredited: round2(dirAfter - dirBefore), superDistributorEarned: round2(sdAfter - sdBefore) }
+    await signOut()
+  })()
 
   // ---------------------------------------------------------------- Retailer: dashboard and modules
   await login(rt.username, NEW_PW, 'Retailer')

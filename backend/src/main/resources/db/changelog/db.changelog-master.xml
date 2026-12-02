@@ -183,4 +183,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 022: scripts/022-set-gateway-charge-1pct.sql -->
+    <changeSet id="022" author="primepay">
+        <sqlFile path="scripts/022-set-gateway-charge-1pct.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/022-set-gateway-charge-1pct-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

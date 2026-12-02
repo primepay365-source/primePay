@@ -114,15 +114,15 @@ class MandatoryScenariosTest {
         assertThat(balance(dt)).isZero();
         assertThat(balance(rt)).isZero();
 
-        // Add funds: gateway 2%, then 0.5% kept by each level ABOVE the account that loads.
-        fundRef = topUp(rt, "20000");                                  // 20000 - 400 - 4 x 100
-        assertThat(balance(rt)).isEqualByComparingTo("19200.00");
+        // Add funds: gateway 1%, then 0.5% kept by each level ABOVE the account that loads.
+        fundRef = topUp(rt, "20000");                                  // 20000 - 200 - 4 x 100
+        assertThat(balance(rt)).isEqualByComparingTo("19400.00");
         assertThat(balance(dt)).isEqualByComparingTo("100.00");
         assertThat(balance(md)).isEqualByComparingTo("100.00");
         assertThat(balance(sd)).isEqualByComparingTo("1000100.00");
-        topUp(dt, "10000");                                             // 10000 - 200 - 3 x 50 = 9650
-        assertThat(balance(dt)).isEqualByComparingTo("9750.00");       // its earlier 100 margin + 9650
-        assertThat(balance(rt)).isEqualByComparingTo("19200.00");      // nothing moves down
+        topUp(dt, "10000");                                             // 10000 - 100 - 3 x 50 = 9750
+        assertThat(balance(dt)).isEqualByComparingTo("9850.00");       // its earlier 100 margin + 9750
+        assertThat(balance(rt)).isEqualByComparingTo("19400.00");      // nothing moves down
         assertThat(balance(md)).isEqualByComparingTo("150.00");
         assertThat(balance(sd)).isEqualByComparingTo("1000150.00");
     }
@@ -133,8 +133,8 @@ class MandatoryScenariosTest {
         JsonNode payout = call(withdraw(hdfcId, "10000", "NEFT", key()), rt, 201);
         assertThat(payout.at("/data/status").asText()).isEqualTo("SUCCESS");
         assertThat(payout.at("/data/beneficiaryAccountLast4").asText()).isEqualTo("9012");
-        // 19200 - 10000 - 10 fee + 0.10% commission (10.00)
-        assertThat(balance(rt)).isEqualByComparingTo("9200.00");
+        // 19400 - 10000 - 10 fee + 0.10% commission (10.00)
+        assertThat(balance(rt)).isEqualByComparingTo("9400.00");
         JsonNode commission = call(get("/api/v1/transactions/" + payout.at("/data/id").asLong()), admin, 200).at("/data/commission");
         assertThat(commission.size()).isEqualTo(5);
         assertThat(shareOf(commission, "DISTRIBUTOR")).isEqualByComparingTo("20.00");          // 0.20%
@@ -142,11 +142,11 @@ class MandatoryScenariosTest {
 
         // A second successful payout also earns commission (regression: system transactions must not share a NULL key).
         call(withdraw(addAccount(rt, "123456789099", "Second Customer"), "1000", "IMPS", key()), rt, 201);
-        assertThat(balance(rt)).isEqualByComparingTo("8191.00"); // 9200 - 1000 - 10 fee + 1.00 commission (0.10%)
+        assertThat(balance(rt)).isEqualByComparingTo("8391.00"); // 9400 - 1000 - 10 fee + 1.00 commission (0.10%)
         // A declined payout refunds amount and fee: net balance unchanged.
         JsonNode failed = call(withdraw(addAccount(rt, "123456780000", "Closed Account"), "500", "IMPS", key()), rt, 201);
         assertThat(failed.at("/data/status").asText()).isEqualTo("FAILED");
-        assertThat(balance(rt)).isEqualByComparingTo("8191.00");
+        assertThat(balance(rt)).isEqualByComparingTo("8391.00");
     }
 
     @Test @Order(7)

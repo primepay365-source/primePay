@@ -172,10 +172,10 @@ class CommissionChainTest {
 
     @Test @Order(5)
     void addFundsCommissionStopsAtTheLevelThatTransacts() throws Exception {
-        // The business example: on ₹1,000 the gateway keeps 2% and each level above the loading account 0.5%.
+        // The business example: on ₹1,000 the gateway keeps 1% and each level above the loading account 0.5%.
         String[] who = {"RETAILER", "DISTRIBUTOR", "MASTER_DISTRIBUTOR", "SUPER_DISTRIBUTOR"};
         String[] tokens = {rt, dt, md, sd};
-        String[] credited = {"960.00", "965.00", "970.00", "975.00"};
+        String[] credited = {"970.00", "975.00", "980.00", "985.00"};
         for (int i = 0; i < who.length; i++) {
             BigDecimal[] before = {balance(rt), balance(dt), balance(md), balance(sd)};
             addFunds(tokens[i], "1000");
@@ -187,13 +187,14 @@ class CommissionChainTest {
                 else assertThat(change).as(who[j] + " below " + who[i] + " gets nothing").isZero();
             }
         }
-        // A Retailer directly under the Super Distributor: only Super and the platform keep a margin.
+        // A Retailer directly under the Super Distributor: the vacant Master and Distributor shares roll up to it,
+        // so the Super Distributor earns its own 0.5% plus both vacant 0.5% shares (₹15 on ₹1,000).
         long directId = create(sd, "C-RT-9", "RETAILER", sdId);
         String direct = login("c.rt.9", PW);
         BigDecimal sdBefore = balance(sd), mdBefore = balance(md), dtBefore = balance(dt);
         addFunds(direct, "1000");
         assertThat(balance(direct)).isEqualByComparingTo("970.00");
-        assertThat(balance(sd).subtract(sdBefore)).isEqualByComparingTo("5.00");
+        assertThat(balance(sd).subtract(sdBefore)).isEqualByComparingTo("15.00");
         assertThat(balance(md)).isEqualByComparingTo(mdBefore);
         assertThat(balance(dt)).isEqualByComparingTo(dtBefore);
         assertThat(call(get("/api/v1/users/" + directId), sd, 200).at("/data/parentId").asLong()).isEqualTo(sdId);

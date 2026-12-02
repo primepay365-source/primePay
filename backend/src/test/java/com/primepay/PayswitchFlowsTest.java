@@ -62,8 +62,8 @@ class PayswitchFlowsTest {
         assertThat(cats.size()).isEqualTo(3);
 
         JsonNode s = startSession("ECOM", "10000");
-        assertThat(s.at("/charge").decimalValue()).isEqualByComparingTo("400.00"); // gateway 2% + 0.5% x 4 levels above
-        assertThat(s.at("/netAmount").decimalValue()).isEqualByComparingTo("9600.00");
+        assertThat(s.at("/charge").decimalValue()).isEqualByComparingTo("300.00"); // gateway 1% + 0.5% x 4 levels above
+        assertThat(s.at("/netAmount").decimalValue()).isEqualByComparingTo("9700.00");
         String ref = s.at("/sessionRef").asText();
 
         JsonNode otpSent = call(post("/api/v1/add-funds/sessions/" + ref + "/pay").contentType(MediaType.APPLICATION_JSON)
@@ -73,15 +73,15 @@ class PayswitchFlowsTest {
 
         JsonNode done = call(complete(ref, otp), rt, 200).at("/data");
         assertThat(done.at("/status").asText()).isEqualTo("SUCCESS");
-        assertThat(balance(rt)).isEqualByComparingTo(before.add(new BigDecimal("9600.00")));
+        assertThat(balance(rt)).isEqualByComparingTo(before.add(new BigDecimal("9700.00")));
 
         // Completing again is safe: no second credit.
         call(complete(ref, otp), rt, 200);
-        assertThat(balance(rt)).isEqualByComparingTo(before.add(new BigDecimal("9600.00")));
+        assertThat(balance(rt)).isEqualByComparingTo(before.add(new BigDecimal("9700.00")));
 
         JsonNode txn = call(get("/api/v1/transactions/" + done.at("/transactionId").asLong()), rt, 200).at("/data/transaction");
         assertThat(txn.at("/type").asText()).isEqualTo("ADD_FUNDS");
-        assertThat(txn.at("/fee").decimalValue()).isEqualByComparingTo("400.00");
+        assertThat(txn.at("/fee").decimalValue()).isEqualByComparingTo("300.00");
         assertThat(txn.at("/cardLast4").asText()).isEqualTo("4242");
     }
 
@@ -296,7 +296,7 @@ class PayswitchFlowsTest {
         String sd = login("super@primepay.local", "Flow-Seed-Pass-1");
         String md = login("master@primepay.local", "Flow-Seed-Pass-1");
         String[] tokens = {sd, md, dt};
-        String[] credited = {"975.00", "970.00", "965.00"}; // 1000 - 2% gateway - 0.5% per level above
+        String[] credited = {"985.00", "980.00", "975.00"}; // 1000 - 1% gateway - 0.5% per level above
         for (int i = 0; i < tokens.length; i++) {
             String token = tokens[i];
             BigDecimal before = balance(token);

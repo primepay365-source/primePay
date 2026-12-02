@@ -7,6 +7,7 @@ import com.primepay.transaction.FinancialTransaction;
 import com.primepay.transaction.TransactionRecorder;
 import com.primepay.transaction.TxnStatus;
 import com.primepay.transaction.TxnType;
+import com.primepay.user.AccountRole;
 import com.primepay.user.AgentAccount;
 import com.primepay.wallet.Wallet;
 import com.primepay.wallet.WalletService;
@@ -72,24 +73,67 @@ public class CommissionEngine {
      */
     @Transactional(readOnly = true)
     public BigDecimal expectedShare(FinancialTransaction txn, AgentAccount transactingUser, AgentAccount earner) {
-        boolean inChain = false;
-        for (AgentAccount a = transactingUser; a != null; a = a.getParent()) {
-            if (a.getId().equals(earner.getId())) {
-                inChain = true;
-                break;
-            }
-            if (a.getRole() == earner.getRole()) {
-                return BigDecimal.ZERO; // a nearer account of the same level takes this share
-            }
-        }
-        if (!inChain) {
+        Optional<CommissionRule> found = ruleFor(txn.getServiceCode(), txn.getAmount());
+        if (found.isEmpty()) {
             return BigDecimal.ZERO;
         }
-        return ruleFor(txn.getServiceCode(), txn.getAmount()).map(rule -> rule.getShares().stream()
-                        .filter(s -> s.getLevelRole().equals(earner.getRole().name()))
-                        .map(s -> s.calculate(rule.getCalcType(), txn.getAmount()))
-                        .reduce(BigDecimal.ZERO, BigDecimal::add))
-                .orElse(BigDecimal.ZERO);
+        CommissionRule rule = found.get();
+        List<AgentAccount> candidates = new ArrayList<>();
+        for (AgentAccount a = transactingUser; a != null; a = a.getParent()) {
+            candidates.add(a);
+        }
+        Map<String, AgentAccount> chain = new HashMap<>();
+        for (AgentAccount a : candidates) {
+            chain.putIfAbsent(a.getRole().name(), a);
+        }
+        BigDecimal sum = BigDecimal.ZERO;
+        for (CommissionShare share : rule.getShares()) {
+            BigDecimal value = share.calculate(rule.getCalcType(), txn.getAmount());
+            if (value.signum() <= 0 || "PLATFORM".equals(share.getLevelRole()) || rank(share.getLevelRole()) > rankOf(transactingUser)) {
+                continue;
+            }
+            AgentAccount who = chain.get(share.getLevelRole());
+            if (who == null || !who.isActive()) {
+                who = rollupTarget(candidates, rank(share.getLevelRole())); // vacant tier rolls up to the nearest upline
+            }
+            if (who != null && who.getId().equals(earner.getId())) {
+                sum = sum.add(value);
+            }
+        }
+        return sum;
+    }
+
+    // Hierarchy rank: the top (PLATFORM / Admin) is 0, the Retailer 4. A vacant tier's share rolls up to the
+    // nearest eligible upline — the first candidate (nearest first) whose level is above the vacant tier; at the
+    // very top it has no distributor-level upline, so it becomes a platform share (rollupTarget returns null).
+    private static int rank(String levelRole) {
+        return switch (levelRole) {
+            case "PLATFORM" -> 0;
+            case "SUPER_DISTRIBUTOR" -> 1;
+            case "MASTER_DISTRIBUTOR" -> 2;
+            case "DISTRIBUTOR" -> 3;
+            case "RETAILER" -> 4;
+            default -> 99;
+        };
+    }
+
+    private static int rankOf(AgentAccount a) {
+        return switch (a.getRole()) {
+            case ADMIN -> 0;
+            case SUPER_DISTRIBUTOR -> 1;
+            case MASTER_DISTRIBUTOR -> 2;
+            case DISTRIBUTOR -> 3;
+            case RETAILER -> 4;
+        };
+    }
+
+    private static AgentAccount rollupTarget(List<AgentAccount> candidates, int vacantRank) {
+        for (AgentAccount a : candidates) {
+            if (a.isActive() && rankOf(a) < vacantRank) {
+                return a.getRole() == AccountRole.ADMIN ? null : a; // the Admin has no wallet: its share is PLATFORM
+            }
+        }
+        return null;
     }
 
     /** Called inside the payout's database transaction after it reaches SUCCESS. */
@@ -116,8 +160,13 @@ public class CommissionEngine {
             return List.of();
         }
         CommissionRule rule = found.get();
-        Map<String, AgentAccount> chain = new HashMap<>();
+        int myRank = rankOf(transactingUser);
+        List<AgentAccount> candidates = new ArrayList<>();
         for (AgentAccount a = transactingUser.getParent(); a != null; a = a.getParent()) {
+            candidates.add(a);
+        }
+        Map<String, AgentAccount> chain = new HashMap<>();
+        for (AgentAccount a : candidates) {
             chain.putIfAbsent(a.getRole().name(), a);
         }
         List<Split> out = new ArrayList<>();
@@ -128,9 +177,16 @@ public class CommissionEngine {
                 out.add(new Split("PLATFORM", null, value));
                 continue;
             }
+            if (rank(share.getLevelRole()) >= myRank) {
+                continue; // the loading account's own level (and below) earns nothing on add funds
+            }
             AgentAccount earner = chain.get(share.getLevelRole());
             if (earner != null && earner.isActive()) {
                 out.add(new Split(share.getLevelRole(), earner, value));
+            } else {
+                // Vacant tier: its share rolls up to the nearest eligible upline, or to the platform at the top.
+                AgentAccount target = rollupTarget(candidates, rank(share.getLevelRole()));
+                out.add(target != null ? new Split(share.getLevelRole(), target, value) : new Split("PLATFORM", null, value));
             }
         }
         return out;
@@ -149,8 +205,13 @@ public class CommissionEngine {
         }
         CommissionRule rule = found.get();
 
-        Map<String, AgentAccount> chain = new HashMap<>();
+        int myRank = rankOf(transactingUser);
+        List<AgentAccount> candidates = new ArrayList<>();
         for (AgentAccount a = uplinesOnly ? transactingUser.getParent() : transactingUser; a != null; a = a.getParent()) {
+            candidates.add(a);
+        }
+        Map<String, AgentAccount> chain = new HashMap<>();
+        for (AgentAccount a : candidates) {
             chain.putIfAbsent(a.getRole().name(), a);
         }
 
@@ -165,8 +226,22 @@ public class CommissionEngine {
                 created.add(new CommissionEntry(source.getId(), null, rule.getId(), null, "PLATFORM", source.getAmount(), value, "PLATFORM"));
                 continue;
             }
+            // Only levels at/above the transactor earn (strictly above when the transactor keeps the remainder, as in
+            // add funds); a level below the transactor is never paid, so its share is not charged or rolled up.
+            if (uplinesOnly ? rank(share.getLevelRole()) >= myRank : rank(share.getLevelRole()) > myRank) {
+                continue;
+            }
             AgentAccount earner = chain.get(share.getLevelRole());
             if (earner == null || !earner.isActive()) {
+                // Vacant tier: credit its share to the nearest eligible upline; at the top it becomes a platform share.
+                AgentAccount target = rollupTarget(candidates, rank(share.getLevelRole()));
+                if (target == null) {
+                    created.add(new CommissionEntry(source.getId(), null, rule.getId(), null, share.getLevelRole(), source.getAmount(), value, "PLATFORM"));
+                } else {
+                    credits.merge(target, value, BigDecimal::add);
+                    created.add(new CommissionEntry(source.getId(), null, rule.getId(), target.getId(), share.getLevelRole(),
+                            source.getAmount(), value, "CREDITED"));
+                }
                 continue;
             }
             credits.merge(earner, value, BigDecimal::add);

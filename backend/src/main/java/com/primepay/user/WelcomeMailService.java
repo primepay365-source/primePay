@@ -26,19 +26,22 @@ public class WelcomeMailService {
     private final ObjectProvider<JavaMailSender> mailSender;
     private final String host;
     private final String from;
+    private final String password;
     private final String signInUrl;
 
     public WelcomeMailService(ObjectProvider<JavaMailSender> mailSender, @Value("${spring.mail.host:}") String host,
-                              @Value("${app.otp.email.from:}") String from,
+                              @Value("${app.otp.email.from:}") String from, @Value("${spring.mail.password:}") String password,
                               @Value("${app.web.sign-in-url:http://localhost:5173/login}") String signInUrl) {
         this.mailSender = mailSender;
         this.host = host;
         this.from = from;
+        this.password = password;
         this.signInUrl = signInUrl;
     }
 
     public boolean isConfigured() {
-        return !host.isBlank() && !from.isBlank() && mailSender.getIfAvailable() != null;
+        // Blank password = SMTP not set up yet; don't try to send (see SmtpEmailOtpSender).
+        return !host.isBlank() && !from.isBlank() && !password.isBlank() && mailSender.getIfAvailable() != null;
     }
 
     @Async("mailExecutor")
