@@ -60,6 +60,17 @@ public class AddFundsController {
         return ApiResponse.ok(service.preview(currentActor.require(), categoryCode, amount));
     }
 
+    public record InstantBody(@NotBlank String categoryCode,
+                              @NotNull @DecimalMin("1.00") @Digits(integer = 17, fraction = 2) BigDecimal amount) {
+    }
+
+    @Operation(summary = "Instant test top-up: add dummy funds straight to the wallet (no gateway, card, UPI or OTP). Same charges and commission split.")
+    @PostMapping("/instant")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<AddFundsService.InstantResult> instant(@Valid @RequestBody InstantBody body) {
+        return ApiResponse.ok(service.instantAdd(currentActor.require(), body.categoryCode(), body.amount()), "Funds added");
+    }
+
     public record StartBody(@NotBlank String categoryCode,
                             @NotBlank @Pattern(regexp = "VISA|MASTERCARD|RUPAY", message = "Choose Visa, Mastercard or RuPay") String cardNetwork,
                             @NotBlank @Size(min = 2, max = 120) String cardHolder,

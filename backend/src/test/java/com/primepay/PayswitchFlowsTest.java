@@ -93,6 +93,29 @@ class PayswitchFlowsTest {
     }
 
     @Test
+    void instantAddFundsCreditsWalletWithoutGatewayAndSplitsCommission() throws Exception {
+        BigDecimal before = balance(rt);
+        JsonNode r = call(post("/api/v1/add-funds/instant").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"categoryCode\":\"ECOM\",\"amount\":10000}"), rt, 201).at("/data");
+        assertThat(r.at("/referenceNo").asText()).isNotBlank();
+        assertThat(r.at("/transactionId").asLong()).isPositive();
+        // No card / UPI / OTP, but the same charges apply: 1% gateway (100) + 0.5% x 4 levels above (200) = 300.
+        assertThat(r.at("/breakdown/totalCharges").decimalValue()).isEqualByComparingTo("300.00");
+        assertThat(r.at("/breakdown/credited").decimalValue()).isEqualByComparingTo("9700.00");
+        assertThat(balance(rt)).isEqualByComparingTo(before.add(new BigDecimal("9700.00")));
+        // Commission is split up the chain just like a real top-up.
+        JsonNode commission = call(get("/api/v1/transactions/" + r.at("/transactionId").asLong()), admin, 200).at("/data/commission");
+        assertThat(commission.size()).isGreaterThan(0);
+    }
+
+    @Test
+    void instantAddFundsRejectsAnAmountOutsideTheCategoryRange() throws Exception {
+        JsonNode r = call(post("/api/v1/add-funds/instant").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"categoryCode\":\"TRAVEL\",\"amount\":60000}"), rt, 422);
+        assertThat(r.at("/error/code").asText()).isEqualTo("LIMIT_EXCEEDED");
+    }
+
+    @Test
     void wrongOtpThreeTimesFailsTheAttemptWithoutCrediting() throws Exception {
         BigDecimal before = balance(rt);
         String ref = startSession("EDU", "5000").at("/sessionRef").asText();

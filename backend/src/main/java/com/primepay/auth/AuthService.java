@@ -128,13 +128,14 @@ public class AuthService {
             throw new BusinessException(ErrorCode.RATE_LIMITED, "Too many sign-in codes were requested. Wait 15 minutes and try again.");
         }
 
+        Delivery del = resolveDelivery(contact.channel(), account);
         String code = newCode();
-        String masked = OtpDeliveryService.mask(contact.channel(), contact.value());
-        OtpVerification challenge = otps.save(OtpVerification.loginChallenge(account.getId(), newChallengeRef(), contact.channel().name(),
+        String masked = OtpDeliveryService.mask(del.channel(), del.destination());
+        OtpVerification challenge = otps.save(OtpVerification.loginChallenge(account.getId(), newChallengeRef(), del.channel().name(),
                 masked, passwordEncoder.encode(code), now.plus(codeTtl), ipAddress));
-        delivery.deliver(contact.channel(), contact.value(), code, "sign-in", codeTtl);
+        delivery.deliver(del.channel(), del.destination(), code, "sign-in", codeTtl);
         audit.recordIndependent(account.getId(), account.getAccountCode(), "LOGIN_OTP_SENT", "USER", account.getAccountCode(),
-                AuditService.SUCCESS, "channel=" + contact.channel() + " to " + masked);
+                AuditService.SUCCESS, "channel=" + del.channel() + " to " + masked);
         return challengeView(challenge, account);
     }
 
@@ -158,8 +159,8 @@ public class AuthService {
         AccountUser user = users.findByAccount_Id(challenge.getAccountId()).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
         requireActive(user);
         AgentAccount account = user.getAccount();
-        String destination = channel == OtpChannel.EMAIL ? account.getEmail() : account.getMobile();
-        if (destination == null || destination.isBlank()) {
+        String requestedDest = channel == OtpChannel.EMAIL ? account.getEmail() : account.getMobile();
+        if (requestedDest == null || requestedDest.isBlank()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, channel == OtpChannel.EMAIL
                     ? "This account has no email address on file. Use your mobile number instead."
                     : "This account has no mobile number on file. Use your email instead.");
@@ -173,12 +174,13 @@ public class AuthService {
         if (challenge.getResendCount() >= maxResends) {
             throw new BusinessException(ErrorCode.RATE_LIMITED, "No more codes for this sign-in. Enter your email or mobile and password again.");
         }
+        Delivery del = resolveDelivery(channel, account); // SMS with no provider falls back to email
         String code = newCode();
-        String masked = OtpDeliveryService.mask(channel, destination);
-        challenge.reissue(channel.name(), masked, passwordEncoder.encode(code), now.plus(codeTtl));
-        delivery.deliver(channel, destination, code, "sign-in", codeTtl);
+        String masked = OtpDeliveryService.mask(del.channel(), del.destination());
+        challenge.reissue(del.channel().name(), masked, passwordEncoder.encode(code), now.plus(codeTtl));
+        delivery.deliver(del.channel(), del.destination(), code, "sign-in", codeTtl);
         audit.recordIndependent(account.getId(), account.getAccountCode(), "LOGIN_OTP_SENT", "USER",
-                account.getAccountCode(), AuditService.SUCCESS, "sent by " + channel + " to " + masked);
+                account.getAccountCode(), AuditService.SUCCESS, "sent by " + del.channel() + " to " + masked);
         return challengeView(challenge, account);
     }
 
@@ -309,6 +311,21 @@ public class AuthService {
 
     /** The channel follows what the user typed: an email address gets an email, a mobile number an SMS. */
     private record Contact(OtpChannel channel, String value) {
+    }
+
+    private record Delivery(OtpChannel channel, String destination) {
+    }
+
+    /**
+     * The channel and destination to actually send to. If the user asked for SMS but no SMS provider is wired up,
+     * the code is emailed instead (when the account has an email), so mobile sign-in still works with only email set.
+     */
+    private Delivery resolveDelivery(OtpChannel requested, AgentAccount account) {
+        if (requested == OtpChannel.SMS && !delivery.hasProvider(OtpChannel.SMS)
+                && delivery.hasProvider(OtpChannel.EMAIL) && account.getEmail() != null && !account.getEmail().isBlank()) {
+            return new Delivery(OtpChannel.EMAIL, account.getEmail());
+        }
+        return new Delivery(requested, requested == OtpChannel.EMAIL ? account.getEmail() : account.getMobile());
     }
 
     private static Contact contactOf(String identifier) {

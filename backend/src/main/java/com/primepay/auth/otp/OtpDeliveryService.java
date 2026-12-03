@@ -31,6 +31,11 @@ public class OtpDeliveryService {
         return logDeliveryAllowed || senders.stream().anyMatch(s -> s.supports(channel) && s.isConfigured());
     }
 
+    /** True only when a real provider is wired up for this channel (ignores the dev log fallback). */
+    public boolean hasProvider(OtpChannel channel) {
+        return senders.stream().anyMatch(s -> s.supports(channel) && s.isConfigured());
+    }
+
     public void deliver(OtpChannel channel, String destination, String code, String purpose, Duration validFor) {
         OtpSender sender = senders.stream().filter(s -> s.supports(channel) && s.isConfigured()).findFirst().orElse(null);
         if (sender == null) {

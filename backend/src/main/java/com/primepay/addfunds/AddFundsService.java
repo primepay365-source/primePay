@@ -97,6 +97,51 @@ public class AddFundsService {
     public record Breakdown(BigDecimal amount, List<ChargeLine> lines, BigDecimal totalCharges, BigDecimal credited) {
     }
 
+    /** Result of an instant test top-up: the generated transaction id/reference and the same charge breakdown. */
+    public record InstantResult(Long transactionId, String referenceNo, BigDecimal amount, Breakdown breakdown) {
+    }
+
+    /**
+     * Instant test top-up: adds dummy funds straight to the wallet with no gateway, card, UPI or OTP. It applies
+     * exactly the same charges and commission split as a real top-up, records a transaction and ledger entries,
+     * and distributes commission up the chain. For testing only — no real payment is taken.
+     */
+    @Transactional
+    public InstantResult instantAdd(AgentAccount actor, String categoryCode, BigDecimal rawAmount) {
+        AgentAccount retailer = requireRetailer(actor);
+        Wallet wallet = walletService.lockOne(walletService.getOrCreate(retailer));
+        services.requireEnabled(ServiceDefinition.ADD_FUNDS);
+        GatewayCategory category = categories.findByCode(categoryCode).filter(GatewayCategory::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Choose a category."));
+        BigDecimal amount = Money.of(rawAmount);
+        if (amount.signum() <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Enter an amount greater than zero.");
+        }
+        if (amount.compareTo(category.getMinAmount()) < 0 || amount.compareTo(category.getMaxAmount()) > 0) {
+            throw new BusinessException(ErrorCode.LIMIT_EXCEEDED, category.getName() + " allows " + Money.format(category.getMinAmount())
+                    + " to " + Money.format(category.getMaxAmount()) + " per add.");
+        }
+        limits.check(retailer, ServiceDefinition.ADD_FUNDS, amount);
+        Breakdown split = breakdown(retailer, category, amount);
+        String ref = "TEST" + UUID.randomUUID().toString().replace("-", "").substring(0, 18).toUpperCase();
+        FinancialTransaction txn = recorder.create(TxnType.ADD_FUNDS, ServiceDefinition.ADD_FUNDS, retailer.getId(), amount, split.totalCharges(),
+                "ADDF-" + ref, TransactionRecorder.hash("ADDF", ref), "Instant test add funds " + ref);
+        txn.setTargetAccountId(retailer.getId());
+        txn.setPayoutMode("TEST");
+        txn.setGatewayCategory(category.getCode());
+        txn.setRemarks(category.getName() + " · instant test add · net " + split.credited().toPlainString());
+        ledger.credit(wallet, txn, split.credited(), "ADD_FUNDS", "Instant test add funds (" + category.getName() + "), after "
+                + Money.format(split.totalCharges()) + " charges and upline margins");
+        recorder.move(txn, TxnStatus.SUCCESS, "Instant test add (no gateway)", retailer.getId());
+        commission.distribute(txn, retailer, true); // same split as a real top-up: up the chain only
+        audit.record(retailer, "ADD_FUNDS", "TRANSACTION", txn.getReferenceNo(),
+                "instant amount=" + amount + " charge=" + split.totalCharges() + " net=" + split.credited());
+        notifications.notify(retailer.getId(), NotificationService.MONEY, "Funds added",
+                Money.format(split.credited()) + " was added to your main wallet (instant test). Ref " + txn.getReferenceNo() + ".",
+                "/transactions/" + txn.getId());
+        return new InstantResult(txn.getId(), txn.getReferenceNo(), amount, split);
+    }
+
     /** Preview of the charges for this account, category and amount (no money moves). */
     @Transactional(readOnly = true)
     public Breakdown preview(AgentAccount actor, String categoryCode, BigDecimal rawAmount) {

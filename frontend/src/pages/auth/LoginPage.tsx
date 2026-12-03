@@ -168,7 +168,9 @@ function OtpStep({ challenge, onChallenge, onBack }: { challenge: LoginChallenge
       setChannel(next.channel)
       setWait(next.resendAfterSeconds)
       setCode('')
-      setNotice(`A code was sent ${target === 'EMAIL' ? 'by email' : 'by SMS'} to ${next.destination}.`)
+      setNotice(target !== next.channel
+        ? `Mobile OTP isn't set up yet, so your code was emailed to ${next.destination} instead.`
+        : `A code was sent ${next.channel === 'EMAIL' ? 'by email' : 'by SMS'} to ${next.destination}.`)
     } catch (error) {
       reportError(error)
     } finally {

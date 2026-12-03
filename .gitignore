@@ -44,3 +44,4 @@ backend/src/main/resources/static/
 # Application log files
 logs/
 backend/logs/
+qa/out-doc/
