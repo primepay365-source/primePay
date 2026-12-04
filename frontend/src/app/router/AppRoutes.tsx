@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '../../components/layout/AppLayout'
 import { ChangePasswordPage, ForgotPasswordPage, ProfilePage } from '../../pages/auth/AccountPages'
 import { LoginPage } from '../../pages/auth/LoginPage'
+import { RegisterPage } from '../../pages/auth/RegisterPage'
 import { CommissionRulesPage } from '../../pages/commissions/CommissionRulesPage'
 import { CommissionStatementPage } from '../../pages/commissions/CommissionStatementPage'
 import { DashboardPage } from '../../pages/dashboard/DashboardPage'
@@ -35,6 +36,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<RedirectIfAuthenticated><LoginPage /></RedirectIfAuthenticated>} />
       <Route path="/forgot-password" element={<RedirectIfAuthenticated><ForgotPasswordPage /></RedirectIfAuthenticated>} />
+      <Route path="/register" element={<RedirectIfAuthenticated><RegisterPage /></RedirectIfAuthenticated>} />
       <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />

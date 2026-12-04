@@ -125,6 +125,9 @@ export function LoginPage() {
         <Typography variant="body2" color="text.secondary">
           <Link component={RouterLink} to="/forgot-password">Forgot your password?</Link>
         </Typography>
+        {/* <Typography variant="body2" color="text.secondary">
+          New to PrimePay? <Link component={RouterLink} to="/register">Create an account</Link>
+        </Typography> */}
       </Box>
     </AuthLayout>
   )

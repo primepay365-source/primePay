@@ -191,4 +191,20 @@
         </rollback>
     </changeSet>
 
+    <!-- 023: scripts/023-seed-platform-admin.sql (Platform Admin; credentials from Liquibase parameters) -->
+    <changeSet id="023" author="primepay">
+        <sqlFile path="scripts/023-seed-platform-admin.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/023-seed-platform-admin-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
+    <!-- 024: scripts/024-create-registration-otps-table.sql (public self-registration mobile OTP) -->
+    <changeSet id="024" author="primepay">
+        <sqlFile path="scripts/024-create-registration-otps-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/024-create-registration-otps-table-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

@@ -32,3 +32,40 @@ export const authService = {
     return unwrap(data)
   },
 }
+
+/** Public self-registration: name + mobile, verify the code sent, then set a password to finish. */
+export interface RegistrationChallenge {
+  challengeRef: string
+  channel: string
+  destinationMasked: string
+  codeLength: number
+  expiresAt: string
+  resendAfterSeconds: number
+  resendsLeft: number
+}
+
+export interface RegistrationResult {
+  accountCode: string
+  status: string
+}
+
+export const registrationService = {
+  async start(fullName: string, mobile: string, email: string | undefined): Promise<RegistrationChallenge> {
+    const { data } = await apiClient.post<ApiEnvelope<RegistrationChallenge>>('/registration/start', { fullName, mobile, email: email || undefined })
+    return unwrap(data)
+  },
+
+  async verify(challengeRef: string, code: string): Promise<void> {
+    await apiClient.post('/registration/verify', { challengeRef, code })
+  },
+
+  async resend(challengeRef: string): Promise<RegistrationChallenge> {
+    const { data } = await apiClient.post<ApiEnvelope<RegistrationChallenge>>('/registration/resend', { challengeRef })
+    return unwrap(data)
+  },
+
+  async complete(challengeRef: string, password: string): Promise<RegistrationResult> {
+    const { data } = await apiClient.post<ApiEnvelope<RegistrationResult>>('/registration/complete', { challengeRef, password })
+    return unwrap(data)
+  },
+}
