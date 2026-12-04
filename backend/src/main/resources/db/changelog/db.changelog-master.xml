@@ -207,4 +207,20 @@
         </rollback>
     </changeSet>
 
+    <!-- 025: scripts/025-split-commission-wallet.sql (MAIN + COMMISSION wallet per account) -->
+    <changeSet id="025" author="primepay">
+        <sqlFile path="scripts/025-split-commission-wallet.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/025-split-commission-wallet-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
+    <!-- 026: scripts/026-add-transaction-wallet-source.sql (withdrawal source for history) -->
+    <changeSet id="026" author="primepay">
+        <sqlFile path="scripts/026-add-transaction-wallet-source.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/026-add-transaction-wallet-source-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

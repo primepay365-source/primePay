@@ -60,6 +60,7 @@ export interface WalletSummary {
   totalDebit: number
   pendingLoads: number
   createdAt: string
+  commissionBalance: number
 }
 
 export interface StatementRow {
@@ -122,6 +123,7 @@ export interface Transaction {
   cardNetwork: string | null
   gatewayCategory: string | null
   customerMobileMasked: string | null
+  walletSource: string | null
   failureReason: string | null
   originalTxnId: number | null
   createdAt: string

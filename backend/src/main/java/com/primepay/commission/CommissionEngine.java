@@ -259,7 +259,7 @@ public class CommissionEngine {
             Map<Long, Wallet> wallets = new HashMap<>();
             List<Wallet> toLock = new ArrayList<>();
             for (AgentAccount earner : credits.keySet()) {
-                Wallet w = walletService.getOrCreate(earner);
+                Wallet w = walletService.getOrCreate(earner, com.primepay.wallet.WalletType.COMMISSION);
                 wallets.put(earner.getId(), w);
                 toLock.add(w);
             }

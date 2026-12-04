@@ -22,6 +22,7 @@ export function WalletPage() {
   const [to, setTo] = useState('')
   const [direction, setDirection] = useState('')
   const [loadOpen, setLoadOpen] = useState(false)
+  const [moveOpen, setMoveOpen] = useState(false)
   const summary = useApiData(() => api.get<WalletSummary>('/wallets/me'), [])
   const history = useApiData(() => api.get<{ date: string; closingBalance: number }[]>('/wallets/me/balance-history', { days: 30 }), [])
   const statement = useApiData(() => api.get<StatementRow[]>('/wallets/statement', { from, to, direction }), [from, to, direction])
@@ -54,6 +55,15 @@ export function WalletPage() {
             <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap' }}>
               {canLoad && <Button variant="contained" onClick={() => setLoadOpen(true)} sx={{ bgcolor: '#FFFFFF', color: colors.navy900, '&:hover': { bgcolor: '#EEF1F6' } }}>Load wallet</Button>}
               {user.role !== 'ADMIN' && <Button variant="contained" component={RouterLink} to="/add-funds" sx={{ bgcolor: '#FFFFFF', color: colors.navy900, '&:hover': { bgcolor: '#EEF1F6' } }}>Add funds</Button>}
+            </Box>
+          </Box>
+          <Box sx={{ flex: '1 1 300px', borderRadius: 4.5, p: 3, border: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            <Typography variant="overline" color="text.secondary">Commission wallet</Typography>
+            <Typography sx={{ fontSize: 30, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{money(s.commissionBalance)}</Typography>
+            <Typography variant="caption" color="text.secondary">Commission you earn is credited here, kept separate from your main balance.</Typography>
+            <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 'auto' }}>
+              <Button variant="outlined" disabled={s.commissionBalance <= 0} onClick={() => setMoveOpen(true)}>Move to main</Button>
+              {user.role === 'RETAILER' && <Button variant="text" component={RouterLink} to="/withdraw">Withdraw…</Button>}
             </Box>
           </Box>
           <Section sx={{ flex: '2 1 480px', minWidth: 0 }}>
@@ -112,7 +122,50 @@ export function WalletPage() {
         <Typography variant="caption" color="text.secondary" sx={{ px: 2 }}>Every row is a ledger entry. Balances are never edited directly; corrections appear as reversal or adjustment entries.</Typography>
       </Section>
       {loadOpen && <LoadDialog onClose={() => setLoadOpen(false)} onDone={() => { summary.reload(); statement.reload() }} />}
+      {moveOpen && s && <MoveCommissionDialog balance={s.commissionBalance} onClose={() => setMoveOpen(false)} onDone={() => { summary.reload(); statement.reload() }} />}
     </>
+  )
+}
+
+function MoveCommissionDialog({ balance, onClose, onDone }: { balance: number; onClose: () => void; onDone: () => void }) {
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [done, setDone] = useState<Transaction | null>(null)
+
+  async function submit() {
+    setBusy(true)
+    setError(null)
+    try {
+      const { data } = await api.post<Transaction>('/wallets/commission/move-to-main', { amount: Number(value) })
+      setDone(data)
+      onDone()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontWeight: 700 }}>Move commission to main wallet</DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
+        {done ? (
+          <Alert severity="success">{money(done.amount)} moved to your main wallet. Reference {done.referenceNo}.</Alert>
+        ) : (
+          <>
+            <Typography variant="body2" color="text.secondary">Available commission balance: <b>{money(balance)}</b>.</Typography>
+            <TextField label="Amount (₹)" type="number" value={value} onChange={(e) => setValue(e.target.value)} autoFocus slotProps={{ htmlInput: { min: 1, max: balance, step: '0.01' } }} />
+            {error && <Alert severity="error">{error}</Alert>}
+          </>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button onClick={onClose} color="inherit" variant="outlined">{done ? 'Close' : 'Cancel'}</Button>
+        {!done && <Button variant="contained" onClick={submit} disabled={busy || !value || Number(value) <= 0 || Number(value) > balance}>{busy ? 'Moving…' : 'Move to main'}</Button>}
+      </DialogActions>
+    </Dialog>
   )
 }
 

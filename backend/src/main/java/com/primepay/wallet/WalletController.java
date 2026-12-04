@@ -58,6 +58,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class WalletController {
     private final CurrentActor currentActor;
     private final WalletService walletService;
+    private final CommissionWalletService commissionWallet;
     private final TransferService transfers;
     private final AdjustmentService adjustmentService;
     private final LedgerEntryRepository ledger;
@@ -68,12 +69,14 @@ public class WalletController {
     private final AuditService audit;
     private final ZoneId zone;
 
-    public WalletController(CurrentActor currentActor, WalletService walletService, TransferService transfers,
+    public WalletController(CurrentActor currentActor, WalletService walletService, CommissionWalletService commissionWallet,
+                            TransferService transfers,
                             AdjustmentService adjustmentService, LedgerEntryRepository ledger, FinancialTransactionRepository transactions,
                             AgentAccountRepository accounts, HierarchyService hierarchy, LimitService limits, AuditService audit,
                             @Value("${app.business-timezone:Asia/Kolkata}") String zone) {
         this.currentActor = currentActor;
         this.walletService = walletService;
+        this.commissionWallet = commissionWallet;
         this.transfers = transfers;
         this.adjustmentService = adjustmentService;
         this.ledger = ledger;
@@ -88,7 +91,8 @@ public class WalletController {
     public record WalletSummary(Long walletId, String walletCode, Long accountId, String accountCode, String status,
                                 BigDecimal availableBalance, BigDecimal ledgerBalance, BigDecimal blockedBalance,
                                 BigDecimal openingBalanceThisMonth, BigDecimal creditsThisMonth, BigDecimal debitsThisMonth,
-                                BigDecimal totalCredit, BigDecimal totalDebit, BigDecimal pendingLoads, OffsetDateTime createdAt) {
+                                BigDecimal totalCredit, BigDecimal totalDebit, BigDecimal pendingLoads, OffsetDateTime createdAt,
+                                BigDecimal commissionBalance) {
     }
 
     @GetMapping("/wallets/me")
@@ -191,6 +195,17 @@ public class WalletController {
         return ApiResponse.ok(TransactionView.of(txn, accounts), "Load request submitted");
     }
 
+    public record MoveCommissionBody(@NotNull @DecimalMin("1.00") @Digits(integer = 17, fraction = 2) BigDecimal amount) {
+    }
+
+    @Operation(summary = "Move earned commission from your commission wallet into your main wallet")
+    @PostMapping("/wallets/commission/move-to-main")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<TransactionView> moveCommissionToMain(@Valid @RequestBody MoveCommissionBody body) {
+        FinancialTransaction txn = commissionWallet.moveToMain(currentActor.require(), body.amount());
+        return ApiResponse.ok(TransactionView.of(txn, accounts), "Commission moved to your main wallet");
+    }
+
     // ----- adjustments (maker-checker, Platform Admin) -----
 
     public record AdjustmentRow(Long id, String requestRef, Long accountId, String accountCode, String direction, BigDecimal amount,
@@ -247,11 +262,12 @@ public class WalletController {
                         cb.equal(root.get("type"), com.primepay.transaction.TxnType.WALLET_LOAD),
                         cb.equal(root.get("status"), com.primepay.transaction.TxnStatus.PENDING)))
                 .stream().map(FinancialTransaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal commissionBalance = walletService.getOrCreate(account, WalletType.COMMISSION).getAvailableBalance();
         return new WalletSummary(w.getId(), w.getWalletCode(), account.getId(), account.getAccountCode(), w.getStatus(),
                 w.getAvailableBalance(), w.getLedgerBalance(), w.getBlockedBalance(),
                 beforeMonth == null ? BigDecimal.ZERO : beforeMonth.getBalanceAfter(),
                 ledger.sumSince(w.getId(), "CR", monthStart), ledger.sumSince(w.getId(), "DR", monthStart),
-                w.getTotalCredit(), w.getTotalDebit(), pending, w.getCreatedAt());
+                w.getTotalCredit(), w.getTotalDebit(), pending, w.getCreatedAt(), commissionBalance);
     }
 
     private List<StatementRow> statementRows(Long accountId, LocalDate from, LocalDate to, String direction) {

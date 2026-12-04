@@ -201,7 +201,9 @@ class CommissionChainTest {
     }
 
     private BigDecimal balance(String token) throws Exception {
-        return call(get("/api/v1/wallets/me"), token, 200).at("/data/availableBalance").decimalValue();
+        JsonNode w = call(get("/api/v1/wallets/me"), token, 200).at("/data");
+        // An account's total holdings = main wallet + commission wallet (commission is now a separate balance).
+        return w.at("/availableBalance").decimalValue().add(w.at("/commissionBalance").decimalValue());
     }
 
     // ---------------------------------------------------------------- helpers

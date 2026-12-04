@@ -96,6 +96,19 @@ public class BeneficiaryService {
                 mode, amount), idempotencyKey);
     }
 
+    /** Withdraw earned commission (from the COMMISSION wallet) to a verified saved account. No new commission is generated. */
+    @Transactional
+    public FinancialTransaction withdrawCommission(AgentAccount actor, Long beneficiaryId, BigDecimal amount, String mode, String idempotencyKey) {
+        AgentAccount me = requireRetailer(actor);
+        Beneficiary b = owned(me, beneficiaryId);
+        if (!Beneficiary.VERIFIED.equals(b.getStatus())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE, "Only a verified bank account can receive a withdrawal.");
+        }
+        String name = b.getVerifiedName() != null ? b.getVerifiedName() : b.getHolderName();
+        return payouts.payout(me, new PayoutService.PayoutCommand(name, crypto.decrypt(b.getAccountNumberEnc()), b.getIfsc(), b.getBankName(),
+                mode, amount), idempotencyKey, com.primepay.wallet.WalletType.COMMISSION);
+    }
+
     private Beneficiary owned(AgentAccount me, Long id) {
         return beneficiaries.findById(id).filter(x -> x.getAccountId().equals(me.getId()) && !Beneficiary.REMOVED.equals(x.getStatus()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Bank account not found."));

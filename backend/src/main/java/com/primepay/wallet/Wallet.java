@@ -4,6 +4,8 @@ import com.primepay.common.error.BusinessException;
 import com.primepay.common.error.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -31,8 +33,12 @@ public class Wallet {
     @Column(name = "wallet_code", nullable = false, unique = true, length = 40)
     private String walletCode;
 
-    @Column(name = "account_id", nullable = false, unique = true)
+    @Column(name = "account_id", nullable = false)
     private Long accountId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "wallet_type", nullable = false, length = 20)
+    private WalletType walletType = WalletType.MAIN;
 
     @Column(name = "available_balance", nullable = false, precision = 19, scale = 2)
     private BigDecimal availableBalance = BigDecimal.ZERO;
@@ -55,10 +61,15 @@ public class Wallet {
     @Version
     private Long version;
 
-    public Wallet(String walletCode, Long accountId) {
+    public Wallet(String walletCode, Long accountId, WalletType walletType) {
         this.walletCode = walletCode;
         this.accountId = accountId;
+        this.walletType = walletType;
         this.createdAt = OffsetDateTime.now();
+    }
+
+    public boolean isCommission() {
+        return walletType == WalletType.COMMISSION;
     }
 
     public BigDecimal getLedgerBalance() {

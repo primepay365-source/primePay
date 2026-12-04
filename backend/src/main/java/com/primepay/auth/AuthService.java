@@ -43,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthService {
     static final String LOGIN = "LOGIN";
     private static final String RESET_PURPOSE = "PASSWORD_RESET";
-    private static final Duration TOKEN_LIFETIME = Duration.ofMinutes(30);
+    private static final Duration TOKEN_LIFETIME = Duration.ofHours(2);
     private static final Duration LOCK_DURATION = Duration.ofMinutes(30);
     private static final Duration CHALLENGE_WINDOW = Duration.ofMinutes(15);
     private static final Pattern POLICY = Pattern.compile("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{10,200}$");

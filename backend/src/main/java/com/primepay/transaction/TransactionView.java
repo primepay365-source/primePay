@@ -13,7 +13,7 @@ public record TransactionView(Long id, String referenceNo, TxnType type, String 
                               String beneficiaryName, String beneficiaryAccountLast4, String beneficiaryIfsc, String beneficiaryBank,
                               String failureReason, Long originalTxnId, OffsetDateTime createdAt, OffsetDateTime updatedAt,
                               String billerName, String customerName, String cardLast4, String cardNetwork, String gatewayCategory,
-                              String customerMobileMasked) {
+                              String customerMobileMasked, String walletSource) {
 
     public static TransactionView of(FinancialTransaction t, AgentAccountRepository accounts) {
         return of(t, id -> id == null ? null : accounts.findById(id).orElse(null));
@@ -38,6 +38,7 @@ public record TransactionView(Long id, String referenceNo, TxnType type, String 
                 from == null ? null : from.getDisplayName(), toCode, to == null ? t.getBeneficiaryName() : to.getDisplayName(),
                 t.getRemarks(), t.getExternalRef(), t.getPayoutMode(), t.getBeneficiaryName(), t.getBeneficiaryAccountLast4(),
                 t.getBeneficiaryIfsc(), t.getBeneficiaryBank(), t.getFailureReason(), t.getOriginalTxnId(), t.getCreatedAt(), t.getUpdatedAt(),
-                t.getBillerName(), t.getCustomerName(), t.getCardLast4(), t.getCardNetwork(), t.getGatewayCategory(), t.getCustomerMobileMasked());
+                t.getBillerName(), t.getCustomerName(), t.getCardLast4(), t.getCardNetwork(), t.getGatewayCategory(), t.getCustomerMobileMasked(),
+                t.getWalletSource());
     }
 }

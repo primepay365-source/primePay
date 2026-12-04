@@ -9,9 +9,9 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface WalletRepository extends JpaRepository<Wallet, Long> {
-    Optional<Wallet> findByAccountId(Long accountId);
+    Optional<Wallet> findByAccountIdAndWalletType(Long accountId, WalletType walletType);
 
-    List<Wallet> findByAccountIdIn(Collection<Long> accountIds);
+    List<Wallet> findByAccountIdInAndWalletType(Collection<Long> accountIds, WalletType walletType);
 
     /** SELECT ... FOR UPDATE. Callers lock wallets in ascending ID order to avoid deadlocks. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

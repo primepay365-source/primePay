@@ -17,6 +17,7 @@ import com.primepay.user.AgentAccount;
 import com.primepay.user.AgentAccountRepository;
 import com.primepay.wallet.Wallet;
 import com.primepay.wallet.WalletRepository;
+import com.primepay.wallet.WalletType;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -124,7 +125,7 @@ public class ReportService {
             commissionLines.add(new BreakdownRow("Platform share", totals.platform(), "money"));
             commissionLines.add(new BreakdownRow("Reversed", totals.reversed(), "money"));
         } else {
-            Wallet wallet = wallets.findByAccountId(actor.getId()).orElse(null);
+            Wallet wallet = wallets.findByAccountIdAndWalletType(actor.getId(), WalletType.MAIN).orElse(null);
             BigDecimal available = wallet == null ? BigDecimal.ZERO : wallet.getAvailableBalance();
             BigDecimal ledgerBalance = wallet == null ? BigDecimal.ZERO : wallet.getLedgerBalance();
             if (actor.getRole() == AccountRole.RETAILER) {
@@ -282,7 +283,7 @@ public class ReportService {
                 .sorted(Comparator.comparing(AgentAccount::getAccountCode)).toList();
         List<FinancialTransaction> period = inScope(actor, scope, start(begin), start(end.plusDays(1)));
         Map<Long, BigDecimal> balances = new HashMap<>();
-        wallets.findByAccountIdIn(list.stream().map(AgentAccount::getId).toList()).forEach(w -> balances.put(w.getAccountId(), w.getAvailableBalance()));
+        wallets.findByAccountIdInAndWalletType(list.stream().map(AgentAccount::getId).toList(), WalletType.MAIN).forEach(w -> balances.put(w.getAccountId(), w.getAvailableBalance()));
         List<Map<String, Object>> rows = list.stream().map(a -> {
             Set<Long> sub = hierarchy.descendantsIncludingSelf(a.getId());
             Map<String, Object> row = new LinkedHashMap<>();
@@ -333,7 +334,7 @@ public class ReportService {
     }
 
     private Report balanceReport(AgentAccount actor, Set<Long> scope, Map<Long, AgentAccount> byId, String needle) {
-        List<Wallet> list = wallets.findByAccountIdIn(scope).stream()
+        List<Wallet> list = wallets.findByAccountIdInAndWalletType(scope, WalletType.MAIN).stream()
                 .filter(w -> needle.isEmpty() || w.getWalletCode().toLowerCase().contains(needle))
                 .sorted(Comparator.comparing(Wallet::getWalletCode)).toList();
         List<Map<String, Object>> rows = list.stream().map(w -> {

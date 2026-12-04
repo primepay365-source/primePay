@@ -75,21 +75,31 @@ public class ReversalService {
             throw new BusinessException(ErrorCode.INVALID_STATE, "The 7-day reversal window has passed. Use a wallet adjustment instead.");
         }
 
-        // Every account whose wallet changes: the parties plus anyone who earned commission.
-        Set<Long> accountIds = new LinkedHashSet<>();
-        if (original.getSourceAccountId() != null) accountIds.add(original.getSourceAccountId());
-        if (original.getTargetAccountId() != null) accountIds.add(original.getTargetAccountId());
-        accountIds.addAll(commission.creditedEarners(original.getId()));
-        Map<Long, Wallet> byAccount = new HashMap<>();
+        // The parties' MAIN wallets change; commission earners' COMMISSION wallets change (that is where
+        // commission was credited), so lock both sets in one ordered pass.
+        Set<Long> mainAccountIds = new LinkedHashSet<>();
+        if (original.getSourceAccountId() != null) mainAccountIds.add(original.getSourceAccountId());
+        if (original.getTargetAccountId() != null) mainAccountIds.add(original.getTargetAccountId());
+        Set<Long> earnerIds = new LinkedHashSet<>(commission.creditedEarners(original.getId()));
+
+        Map<Long, Wallet> mainByAccount = new HashMap<>();
+        Map<Long, Wallet> commByAccount = new HashMap<>();
         List<Wallet> toLock = new ArrayList<>();
-        for (Long id : accountIds) {
-            Wallet w = walletService.getOrCreate(accounts.findById(id).orElseThrow());
-            byAccount.put(id, w);
+        for (Long id : mainAccountIds) {
+            Wallet w = walletService.getOrCreate(accounts.findById(id).orElseThrow(), com.primepay.wallet.WalletType.MAIN);
+            mainByAccount.put(id, w);
+            toLock.add(w);
+        }
+        for (Long id : earnerIds) {
+            Wallet w = walletService.getOrCreate(accounts.findById(id).orElseThrow(), com.primepay.wallet.WalletType.COMMISSION);
+            commByAccount.put(id, w);
             toLock.add(w);
         }
         Map<Long, Wallet> locked = walletService.lockAll(toLock);
-        Map<Long, Wallet> lockedByAccount = new HashMap<>();
-        byAccount.forEach((accountId, w) -> lockedByAccount.put(accountId, locked.get(w.getId())));
+        Map<Long, Wallet> lockedByAccount = new HashMap<>();              // MAIN wallets, by account
+        mainByAccount.forEach((accountId, w) -> lockedByAccount.put(accountId, locked.get(w.getId())));
+        Map<Long, Wallet> lockedCommissionByAccount = new HashMap<>();    // COMMISSION wallets, by account
+        commByAccount.forEach((accountId, w) -> lockedCommissionByAccount.put(accountId, locked.get(w.getId())));
 
         FinancialTransaction reversal = recorder.create(TxnType.REVERSAL, original.getServiceCode(), admin.getId(),
                 original.getAmount(), BigDecimal.ZERO, null, null, "Reversal of " + original.getReferenceNo());
@@ -109,7 +119,7 @@ public class ReversalService {
             case WALLET_LOAD -> ledger.debit(lockedByAccount.get(original.getTargetAccountId()), reversal, original.getAmount(), "REVERSAL",
                     "Reversal of load " + original.getReferenceNo());
             case PAYOUT -> {
-                commission.reverse(original, reversal, lockedByAccount);
+                commission.reverse(original, reversal, lockedCommissionByAccount);
                 ledger.credit(lockedByAccount.get(original.getSourceAccountId()), reversal, original.totalDebit(), "REVERSAL",
                         "Payout reversed: " + original.getReferenceNo());
             }

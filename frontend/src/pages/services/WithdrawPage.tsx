@@ -75,6 +75,7 @@ export function WithdrawPage() {
   const [selected, setSelected] = useState<number | null>(null)
   const [amountText, setAmountText] = useState('')
   const [mode, setMode] = useState<'IMPS' | 'NEFT'>('IMPS')
+  const [source, setSource] = useState<'MAIN' | 'COMMISSION'>('MAIN')
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [removing, setRemoving] = useState<Beneficiary | null>(null)
@@ -97,13 +98,15 @@ export function WithdrawPage() {
   if (service && !service.enabled) problems.push('Withdrawals are turned off by the platform admin right now.')
   if (mode === 'IMPS' && amount > 25000) problems.push('IMPS is limited to ₹ 25,000. Use NEFT for larger amounts.')
   if (limit && amount > limit.maxTxn) problems.push(`Maximum per withdrawal is ${money(limit.maxTxn)}.`)
-  if (wallet.data && amount + fee > wallet.data.availableBalance) problems.push(`You need ${money(amount + fee)} including the charge; your main wallet has ${money(wallet.data.availableBalance)}.`)
+  const sourceBalance = source === 'COMMISSION' ? (wallet.data?.commissionBalance ?? 0) : (wallet.data?.availableBalance ?? 0)
+  if (wallet.data && amount + fee > sourceBalance) problems.push(`You need ${money(amount + fee)} including the charge; your ${source === 'COMMISSION' ? 'commission' : 'main'} wallet has ${money(sourceBalance)}.`)
 
   async function confirm() {
     setBusy(true)
     setError(null)
     try {
-      const { data } = await api.post<Transaction>('/withdraw', { beneficiaryId: account!.id, amount, mode }, { 'Idempotency-Key': key })
+      const endpoint = source === 'COMMISSION' ? '/withdraw/commission' : '/withdraw'
+      const { data } = await api.post<Transaction>(endpoint, { beneficiaryId: account!.id, amount, mode }, { 'Idempotency-Key': key })
       setResult(data)
       setReview(false)
       wallet.reload()
@@ -150,6 +153,13 @@ export function WithdrawPage() {
               <TextField label="To account" value={account ? `${account.bankName} ${account.accountMasked}` : 'Select a verified account above'} disabled />
               <TextField label="Amount (₹)" type="number" value={amountText} onChange={(e) => setAmountText(e.target.value)} slotProps={{ htmlInput: { min: 1, step: '0.01' } }} />
             </Box>
+            <Box>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>Withdraw from</Typography>
+              <ToggleButtonGroup exclusive value={source} onChange={(_, v) => v && setSource(v)} aria-label="Wallet to withdraw from">
+                <ToggleButton value="MAIN" sx={{ px: 2.5, textTransform: 'none' }}>Main · {money(wallet.data?.availableBalance ?? 0)}</ToggleButton>
+                <ToggleButton value="COMMISSION" sx={{ px: 2.5, textTransform: 'none' }}>Commission · {money(wallet.data?.commissionBalance ?? 0)}</ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
             <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} aria-label="Transfer mode">
               <ToggleButton value="IMPS" sx={{ px: 3, textTransform: 'none' }}>IMPS · instant · up to ₹ 25,000</ToggleButton>
               <ToggleButton value="NEFT" sx={{ px: 3, textTransform: 'none' }}>NEFT</ToggleButton>
@@ -166,7 +176,7 @@ export function WithdrawPage() {
 
       <Box sx={{ mt: 2 }}>
         <RecentList title="Withdrawal history" rows={history.data?.items ?? null} empty="No withdrawals yet."
-          describe={(t) => `${t.beneficiaryName ?? ''} · ${t.beneficiaryBank ?? ''} ••${t.beneficiaryAccountLast4 ?? ''} · ${t.payoutMode ?? ''}`} />
+          describe={(t) => `${t.beneficiaryName ?? ''} · ${t.beneficiaryBank ?? ''} ••${t.beneficiaryAccountLast4 ?? ''} · ${t.payoutMode ?? ''}${t.walletSource === 'COMMISSION' ? ' · from commission wallet' : ''}`} />
       </Box>
 
       <AddAccountDialog open={adding} onClose={() => setAdding(false)} onAdded={(r) => {

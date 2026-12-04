@@ -15,6 +15,7 @@ import com.primepay.user.AgentAccountRepository;
 import com.primepay.velocity.LimitService;
 import com.primepay.wallet.Wallet;
 import com.primepay.wallet.WalletService;
+import com.primepay.wallet.WalletType;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +61,13 @@ public class PayoutService {
 
     @Transactional
     public FinancialTransaction payout(AgentAccount actor, PayoutCommand command, String idempotencyKey) {
+        return payout(actor, command, idempotencyKey, WalletType.MAIN);
+    }
+
+    /** Payout from the given wallet. A COMMISSION withdrawal cashes out earned commission and generates no new commission. */
+    @Transactional
+    public FinancialTransaction payout(AgentAccount actor, PayoutCommand command, String idempotencyKey, WalletType source) {
+        boolean fromCommission = source == WalletType.COMMISSION;
         // Reload inside this transaction: we walk up the parent chain for commission and locking.
         AgentAccount retailer = accounts.findById(actor.getId()).orElseThrow();
         if (retailer.getRole() == AccountRole.ADMIN) {
@@ -74,11 +82,14 @@ public class PayoutService {
 
         // Lock the retailer's wallet and every wallet that may earn commission, in one ordered pass.
         List<Wallet> toLock = new ArrayList<>();
-        Wallet own = walletService.getOrCreate(retailer);
+        Wallet own = walletService.getOrCreate(retailer, source);
         toLock.add(own);
-        for (AgentAccount up = retailer.getParent(); up != null; up = up.getParent()) {
-            if (up.getRole() != AccountRole.ADMIN) {
-                toLock.add(walletService.getOrCreate(up));
+        if (!fromCommission) {
+            // Uplines are locked only for MAIN payouts, which pay commission up the chain.
+            for (AgentAccount up = retailer.getParent(); up != null; up = up.getParent()) {
+                if (up.getRole() != AccountRole.ADMIN) {
+                    toLock.add(walletService.getOrCreate(up));
+                }
             }
         }
         Map<Long, Wallet> locked = walletService.lockAll(toLock);
@@ -104,6 +115,7 @@ public class PayoutService {
         txn.setBeneficiaryIfsc(command.ifsc().toUpperCase());
         txn.setBeneficiaryBank(command.bankName());
         txn.setPayoutMode(command.mode());
+        txn.setWalletSource(source.name());
 
         ledger.debit(wallet, txn, amount, "PAYOUT", "Payout to " + command.beneficiaryName() + " a/c ••" + last4);
         if (fee.signum() > 0) {
@@ -116,7 +128,9 @@ public class PayoutService {
         if (result.success()) {
             txn.setExternalRef(result.providerRef());
             recorder.move(txn, TxnStatus.SUCCESS, "Bank confirmed · UTR " + result.providerRef(), null);
-            commission.distribute(txn, retailer);
+            if (!fromCommission) {
+                commission.distribute(txn, retailer);
+            }
             notifications.notify(retailer.getId(), NotificationService.MONEY, "Payout successful",
                     Money.format(amount) + " paid to " + command.beneficiaryName() + " a/c ••" + last4 + ". Ref " + txn.getReferenceNo() + ".",
                     "/transactions/" + txn.getId());

@@ -129,6 +129,11 @@ public class FinancialTransaction {
     @Column(name = "decided_by_account_id")
     private Long decidedByAccountId;
 
+    /** For a payout/withdrawal: which wallet the money came from (MAIN or COMMISSION). */
+    @Setter
+    @Column(name = "wallet_source", length = 20)
+    private String walletSource;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 

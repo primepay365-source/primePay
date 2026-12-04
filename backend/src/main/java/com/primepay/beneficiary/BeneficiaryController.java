@@ -86,4 +86,17 @@ public class BeneficiaryController {
             throw e;
         }
     }
+
+    @Operation(summary = "Withdraw earned commission (from the commission wallet) to a verified saved bank account. Requires an Idempotency-Key header.")
+    @PostMapping("/withdraw/commission")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<TransactionView> withdrawCommission(@RequestHeader("Idempotency-Key") String idempotencyKey, @Valid @RequestBody WithdrawBody body) {
+        AgentAccount me = currentActor.require();
+        try {
+            return ApiResponse.ok(TransactionView.of(service.withdrawCommission(me, body.beneficiaryId(), body.amount(), body.mode(), idempotencyKey), query.accountMap()));
+        } catch (BusinessException e) {
+            audit.recordIndependent(me.getId(), me.getAccountCode(), "PAYOUT", "TRANSACTION", null, AuditService.FAILED, e.code() + ": " + e.getMessage());
+            throw e;
+        }
+    }
 }

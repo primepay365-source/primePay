@@ -27,14 +27,24 @@ public class WalletService {
         this.entityManager = entityManager;
     }
 
-    /** Every business account (not Platform Admin) has exactly one wallet, created on first use. */
+    /** The MAIN wallet (day-to-day funds). Every business account (not Platform Admin) has one, created on first use. */
     @Transactional
     public Wallet getOrCreate(AgentAccount account) {
+        return getOrCreate(account, WalletType.MAIN);
+    }
+
+    /** The account's MAIN or COMMISSION wallet, created on first use. */
+    @Transactional
+    public Wallet getOrCreate(AgentAccount account, WalletType type) {
         if (account.getRole() == AccountRole.ADMIN) {
             throw new BusinessException(ErrorCode.BUSINESS_RULE, "Platform Admin accounts don't have a wallet.");
         }
-        return wallets.findByAccountId(account.getId())
-                .orElseGet(() -> wallets.saveAndFlush(new Wallet("WLT-" + account.getAccountCode(), account.getId())));
+        return wallets.findByAccountIdAndWalletType(account.getId(), type)
+                .orElseGet(() -> wallets.saveAndFlush(new Wallet(codeFor(type, account.getAccountCode()), account.getId(), type)));
+    }
+
+    private static String codeFor(WalletType type, String accountCode) {
+        return (type == WalletType.COMMISSION ? "CWLT-" : "WLT-") + accountCode;
     }
 
     /**
@@ -61,14 +71,20 @@ public class WalletService {
         return lockAll(List.of(wallet)).get(wallet.getId());
     }
 
+    /** MAIN wallet available balance per account. */
     @Transactional(readOnly = true)
     public Map<Long, java.math.BigDecimal> balancesByAccount(Collection<Long> accountIds) {
+        return balancesByAccount(accountIds, WalletType.MAIN);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, java.math.BigDecimal> balancesByAccount(Collection<Long> accountIds, WalletType type) {
         Map<Long, java.math.BigDecimal> result = new LinkedHashMap<>();
         if (accountIds.isEmpty()) {
             return result;
         }
         for (List<Long> chunk : chunks(new ArrayList<>(accountIds))) {
-            wallets.findByAccountIdIn(chunk).forEach(w -> result.put(w.getAccountId(), w.getAvailableBalance()));
+            wallets.findByAccountIdInAndWalletType(chunk, type).forEach(w -> result.put(w.getAccountId(), w.getAvailableBalance()));
         }
         return result;
     }
