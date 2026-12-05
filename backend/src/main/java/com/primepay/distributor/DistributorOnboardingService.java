@@ -120,8 +120,9 @@ public class DistributorOnboardingService {
 
         AgentAccount actor = accounts.findById(id)
                 .orElseThrow(() -> new AccessDeniedException("No account is associated with this token"));
-        if (!actor.isActive() || actor.getRole() != AccountRole.MASTER_DISTRIBUTOR) {
-            throw new AccessDeniedException("Only an active Master Distributor may onboard Distributors");
+        // A Platform Admin can also run the full onboarding (the new Distributor is created directly under the Admin).
+        if (!actor.isActive() || (actor.getRole() != AccountRole.MASTER_DISTRIBUTOR && actor.getRole() != AccountRole.ADMIN)) {
+            throw new AccessDeniedException("Only an active Platform Admin or Master Distributor may onboard Distributors");
         }
         return actor;
     }

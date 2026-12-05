@@ -120,7 +120,7 @@ export function UsersPage() {
         actions={
           <>
             <Button variant="outlined" color="inherit" onClick={() => api.download('/users/export.csv', 'primepay-users.csv', { role, status, q: query })}>Export CSV</Button>
-            {user.role === 'MASTER_DISTRIBUTOR' && <Button variant="outlined" color="inherit" component={RouterLink} to="/distributors/onboard">Full onboarding</Button>}
+            {(user.role === 'MASTER_DISTRIBUTOR' || user.role === 'ADMIN') && <Button variant="outlined" color="inherit" component={RouterLink} to="/distributors/onboard">Full onboarding</Button>}
             {CREATABLE[user.role].length > 0 && <Button variant="contained" onClick={() => setAddOpen(true)}>Add user</Button>}
           </>
         }
