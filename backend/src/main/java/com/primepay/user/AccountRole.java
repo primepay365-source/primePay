@@ -14,16 +14,18 @@ public enum AccountRole {
     }
 
     /**
-     * Levels an account of this role may sit under. Network levels keep the strict chain; a Retailer may be
-     * created directly under any level above it, and its commission chain then has only those levels.
+     * Levels an account of this role may sit under. Any role may be created directly under any level above it
+     * (never below or at its own level), so all supported hierarchy flows are allowed — e.g. a Distributor under
+     * Admin, Super or Master Distributor; a Retailer under any of Admin/Super/Master/Distributor. The commission
+     * chain for an account then has only the levels that are actually present above it (vacant levels roll up).
      */
     public Set<AccountRole> allowedParentRoles() {
         return switch (this) {
             case ADMIN -> Set.of();
             case SUPER_DISTRIBUTOR -> Set.of(ADMIN);
-            case MASTER_DISTRIBUTOR -> Set.of(SUPER_DISTRIBUTOR);
-            case DISTRIBUTOR -> Set.of(MASTER_DISTRIBUTOR);
-            case RETAILER -> Set.of(DISTRIBUTOR, MASTER_DISTRIBUTOR, SUPER_DISTRIBUTOR, ADMIN);
+            case MASTER_DISTRIBUTOR -> Set.of(ADMIN, SUPER_DISTRIBUTOR);
+            case DISTRIBUTOR -> Set.of(ADMIN, SUPER_DISTRIBUTOR, MASTER_DISTRIBUTOR);
+            case RETAILER -> Set.of(ADMIN, SUPER_DISTRIBUTOR, MASTER_DISTRIBUTOR, DISTRIBUTOR);
         };
     }
 }

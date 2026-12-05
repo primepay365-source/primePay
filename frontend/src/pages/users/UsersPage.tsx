@@ -27,9 +27,13 @@ export const CREATABLE: Record<Role, Role[]> = {
   DISTRIBUTOR: ['RETAILER'],
   RETAILER: [],
 }
-/** Levels each role may sit under (matches the API): a Retailer may be placed directly under any level above it. */
+/** Levels each role may sit under (matches the API): any role may be placed directly under any level above it,
+ * so every supported hierarchy flow is selectable (e.g. a Distributor under Admin, Super or Master Distributor). */
 const PARENT_ROLES: Record<Role, Role[]> = {
-  ADMIN: [], SUPER_DISTRIBUTOR: ['ADMIN'], MASTER_DISTRIBUTOR: ['SUPER_DISTRIBUTOR'], DISTRIBUTOR: ['MASTER_DISTRIBUTOR'],
+  ADMIN: [],
+  SUPER_DISTRIBUTOR: ['ADMIN'],
+  MASTER_DISTRIBUTOR: ['ADMIN', 'SUPER_DISTRIBUTOR'],
+  DISTRIBUTOR: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR'],
   RETAILER: ['DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'SUPER_DISTRIBUTOR', 'ADMIN'],
 }
 const parentText = (role: Role) => PARENT_ROLES[role].map((r) => ROLE_LABELS[r]).join(', ').replace(/, ([^,]*)$/, ' or $1')
