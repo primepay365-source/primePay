@@ -74,6 +74,15 @@ public class AuthController {
         return ApiResponse.ok(authService.me(jwt));
     }
 
+    public record SwitchBody(@jakarta.validation.constraints.NotNull Long accountId) {
+    }
+
+    @Operation(summary = "Platform Admin: switch into (act as) one of its accounts to view and operate it. Returns a session token for that account.")
+    @PostMapping("/switch")
+    public LoginResponse switchAccount(@Valid @RequestBody SwitchBody body, @AuthenticationPrincipal Jwt jwt) {
+        return authService.switchTo(jwt, body.accountId());
+    }
+
     public record ChangePasswordBody(@NotBlank @Size(max = 200) String currentPassword, @NotBlank @Size(max = 200) String newPassword) {
     }
 

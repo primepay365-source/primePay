@@ -17,6 +17,12 @@ export interface AuthContextValue {
   /** Send the code to a chosen channel (email or mobile) for the current challenge. */
   sendLoginCode: (challengeId: string, channel: OtpChannel) => Promise<LoginChallenge>
   logout: (reason?: SignOutReason) => void
+  /** Platform Admin: switch into (act as) one of its accounts. adminLabel is shown on the "return" banner. */
+  switchTo: (accountId: number, adminLabel: string) => Promise<CurrentUser>
+  /** Return from an impersonated account back to the Platform Admin. */
+  returnToSelf: () => Promise<void>
+  /** When set, you are viewing as another account; the value is the admin label to return to. */
+  impersonating: string | null
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

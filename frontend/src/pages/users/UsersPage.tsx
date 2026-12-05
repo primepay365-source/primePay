@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Link, MenuItem, TextField, Typography } from '@mui/material'
 import type { ColumnDef } from '@tanstack/react-table'
 import { useEffect, useMemo, useState } from 'react'
-import { Link as RouterLink, useSearchParams } from 'react-router-dom'
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog } from '../../components/common/ConfirmDialog'
 import { PageHeader } from '../../components/common/PageHeader'
 import { ErrorCard, LoadingCard } from '../../components/common/PageState'
@@ -46,7 +46,8 @@ const MANAGEABLE: Record<Role, Role[]> = {
 }
 
 export function UsersPage() {
-  const { user } = useAuth()
+  const { user, switchTo } = useAuth()
+  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [role, setRole] = useState<Role | ''>('')
   const [status, setStatus] = useState<AccountStatus | ''>('')
@@ -69,6 +70,13 @@ export function UsersPage() {
       .filter((r) => (counts.data?.[r] ?? 0) > 0 || CREATABLE[user.role].includes(r))
       .map((r) => [r, ROLE_LABELS[r], counts.data?.[r] ?? 0] as [Role, string, number])]
 
+  async function viewAs(row: UserRow) {
+    try {
+      await switchTo(row.id, user!.displayName)
+      navigate('/dashboard')
+    } catch { /* error is shown in the app-wide popup */ }
+  }
+
   const columns: ColumnDef<UserRow, unknown>[] = [
     {
       id: 'name', header: 'User', accessorKey: 'displayName',
@@ -90,6 +98,9 @@ export function UsersPage() {
       cell: ({ row }) => (
         <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
           <Button size="small" variant="outlined" color="inherit" component={RouterLink} to={`/users/${row.original.id}`} sx={{ minHeight: 36 }}>View</Button>
+          {user.role === 'ADMIN' && row.original.role !== 'ADMIN' && row.original.status === 'ACTIVE' && (
+            <Button size="small" variant="contained" sx={{ minHeight: 36 }} onClick={() => viewAs(row.original)}>View as</Button>
+          )}
           {MANAGEABLE[user.role].includes(row.original.role) && ['ACTIVE', 'SUSPENDED', 'INACTIVE'].includes(row.original.status) && (
             <Button size="small" variant="outlined" color={row.original.status === 'ACTIVE' ? 'error' : 'success'} sx={{ minHeight: 36 }} onClick={() => setStatusTarget(row.original)}>
               {row.original.status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}

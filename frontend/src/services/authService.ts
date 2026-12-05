@@ -25,6 +25,12 @@ export const authService = {
     return unwrap(data)
   },
 
+  /** Platform Admin: get a session token for one of its accounts (impersonation). */
+  async switchAccount(accountId: number): Promise<LoginResponse> {
+    const { data } = await apiClient.post<LoginResponse>('/auth/switch', { accountId })
+    return data
+  },
+
   async me(silent = false): Promise<CurrentUser> {
     // The silent session-restore check on page load must not pop up an error if there is no valid session.
     const config = silent ? { skipGlobalError: true } : undefined

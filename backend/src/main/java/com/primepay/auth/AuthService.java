@@ -9,6 +9,7 @@ import com.primepay.common.error.ErrorCode;
 import com.primepay.notification.NotificationService;
 import com.primepay.user.AccountResponse;
 import com.primepay.user.AccountUser;
+import com.primepay.user.AccountRole;
 import com.primepay.user.AccountUserRepository;
 import com.primepay.user.AgentAccount;
 import com.primepay.user.AgentAccountRepository;
@@ -361,18 +362,50 @@ public class AuthService {
     }
 
     private LoginResponse issueToken(AccountUser user) {
+        return issueToken(user, null);
+    }
+
+    /** Issues a session token for the user; when impersonatedBy is set the token carries who is acting as this account. */
+    private LoginResponse issueToken(AccountUser user, Long impersonatedBy) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(TOKEN_LIFETIME);
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .issuer("primepay-api")
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .subject(user.getUsername())
                 .claim("account_id", user.getAccount().getId())
-                .claim("amr", java.util.List.of("pwd", "otp"))
-                .build();
-        String token = jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+                .claim("amr", java.util.List.of("pwd", "otp"));
+        if (impersonatedBy != null) {
+            claims.claim("impersonated_by", impersonatedBy);
+        }
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build())).getTokenValue();
         return new LoginResponse(token, "Bearer", expiresAt, AccountResponse.from(user.getAccount()));
+    }
+
+    /**
+     * A Platform Admin switches into one of its accounts to view and operate it (impersonation). Returns a session
+     * token for the target account, tagged with the admin's id for audit. Only an active Platform Admin may do this,
+     * and never into another Platform Admin.
+     */
+    @Transactional
+    public LoginResponse switchTo(org.springframework.security.oauth2.jwt.Jwt adminJwt, Long targetAccountId) {
+        Object claim = adminJwt.getClaim("account_id");
+        Long adminId = claim == null ? null : Long.valueOf(claim.toString());
+        AgentAccount admin = adminId == null ? null : accounts.findById(adminId).orElse(null);
+        if (admin == null || admin.getRole() != AccountRole.ADMIN || !admin.isActive()) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "Only a Platform Admin can switch into another account.");
+        }
+        AgentAccount target = accounts.findById(targetAccountId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Account not found."));
+        if (target.getRole() == AccountRole.ADMIN) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "You can't switch into another Platform Admin account.");
+        }
+        AccountUser user = users.findByAccount_Id(target.getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "This account has no sign-in set up."));
+        audit.record(admin, "ACCOUNT_SWITCH", "USER", target.getAccountCode(),
+                "Platform Admin " + admin.getAccountCode() + " switched into " + target.getAccountCode());
+        return issueToken(user, admin.getId());
     }
 
     private LoginChallengeResponse challengeView(OtpVerification c, AgentAccount account) {
