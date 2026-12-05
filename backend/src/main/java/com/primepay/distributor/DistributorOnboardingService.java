@@ -52,7 +52,7 @@ public class DistributorOnboardingService {
 
     public OtpResponse requestOtp(Jwt jwt, OtpRequest request) {
         AgentAccount actor = requireMasterDistributor(jwt);
-        return otpService.request(actor.getId(), request.mobile());
+        return otpService.request(actor.getId(), request.mobile(), request.email());
     }
 
     public void verifyOtp(Jwt jwt, OtpVerificationRequest request) {

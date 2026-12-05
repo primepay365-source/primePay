@@ -40,6 +40,7 @@ export function OnboardingPage() {
   const [photo, setPhoto] = useState<File | null>(null)
   const [otp, setOtp] = useState('')
   const [devOtp, setDevOtp] = useState<string | null>(null)
+  const [sentMsg, setSentMsg] = useState<string | null>(null)
   const [verified, setVerified] = useState(false)
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -83,9 +84,9 @@ export function OnboardingPage() {
   async function requestOtp() {
     setError(null)
     try {
-      const { data } = await apiClient.post<{ message: string; developmentCode?: string; code?: string }>('/onboarding/distributors/otp/request', { mobile: d.mobile })
-      const code = (data as Record<string, string>).developmentCode ?? (data as Record<string, string>).code ?? null
-      setDevOtp(code)
+      const { data } = await apiClient.post<{ message: string; developmentCode?: string; code?: string }>('/onboarding/distributors/otp/request', { mobile: d.mobile, email: d.email })
+      setSentMsg(data.message)
+      setDevOtp((data as Record<string, string>).developmentCode ?? (data as Record<string, string>).code ?? null)
     } catch (e) {
       setError(errorMessage(e))
     }
@@ -178,7 +179,8 @@ export function OnboardingPage() {
               <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                 <TextField label="6-digit OTP" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} sx={{ width: 160 }} />
                 <Button variant="contained" onClick={verifyOtp} disabled={otp.length !== 6}>Verify</Button>
-                {devOtp && <Typography variant="body2" color="text.secondary">Development mock SMS: the code is <b>{devOtp}</b></Typography>}
+                {sentMsg && <Typography variant="body2" color="text.secondary">{sentMsg}</Typography>}
+                {devOtp && <Typography variant="body2" color="text.secondary">Development: the code is <b>{devOtp}</b></Typography>}
               </Box>
             )}
             <TextField label="Business address" value={d.address} onChange={set('address')} multiline minRows={2} sx={{ gridColumn: '1 / -1' }} />
