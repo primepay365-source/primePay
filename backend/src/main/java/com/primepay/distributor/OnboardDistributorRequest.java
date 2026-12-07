@@ -1,5 +1,6 @@
 package com.primepay.distributor;
 
+import com.primepay.user.AccountRole;
 import java.math.BigDecimal;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -10,6 +11,10 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 public record OnboardDistributorRequest(
+        // The role to create and the parent it sits under (parentId is null only for a Platform Admin). Any account
+        // created through onboarding goes in as PENDING_APPROVAL regardless of role.
+        @NotNull AccountRole role,
+        Long parentId,
         @NotBlank @Size(min = 3, max = 40) @Pattern(regexp = "[A-Za-z0-9_-]+") String accountCode,
         @NotBlank @Size(max = 160) String fullName,
         @NotBlank @Pattern(regexp = "\\+?[0-9]{7,15}") String mobile,

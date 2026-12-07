@@ -1,16 +1,21 @@
 import { Alert, Box, Button, ButtonBase, Checkbox, FormControlLabel, MenuItem, TextField, Typography } from '@mui/material'
 import CheckRounded from '@mui/icons-material/CheckRounded'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Section } from '../../components/common/Section'
-import { errorMessage } from '../../hooks/useApiData'
+import { errorMessage, useApiData } from '../../hooks/useApiData'
+import { useAuth } from '../../hooks/useAuth'
 import { apiClient } from '../../services/apiClient'
+import { api } from '../../services/api'
 import { colors } from '../../theme/tokens'
+import type { Role } from '../../types/auth'
+import type { UserRow } from '../../types/domain'
+import { CREATABLE, PARENT_ROLES, agreementVersionFor, parentText, suggestCode } from '../../utils/hierarchy'
+import { ROLE_LABELS } from '../../utils/roles'
 
 const STEPS = ['Personal info', 'KYC', 'Bank details', 'Limits & commission', 'Agreement']
 const DRAFT_KEY = 'primepay.onboardingDraft'
-const AGREEMENT_VERSION = 'MASTER-DISTRIBUTOR-V1'
 
 interface Draft {
   accountCode: string; fullName: string; mobile: string; email: string; address: string
@@ -33,10 +38,22 @@ function readDraft(): Draft {
   }
 }
 
-/** Five steps; answers are kept (in this browser tab) while moving between steps. Submitted once at the end. */
+/**
+ * Create any user through the full onboarding: pick the role and the parent it sits under, then the five steps
+ * (Personal info + OTP + photo, KYC, Bank, Limits & commission, Agreement). Every account goes in as Pending
+ * approval, whoever creates it. Answers are kept in this browser tab while moving between steps.
+ */
 export function OnboardingPage() {
+  const { user } = useAuth()
+  // You can create the roles below you; a Platform Admin is never created this way (it has no KYC/bank/parent).
+  const creatableRoles = (user ? CREATABLE[user.role] : []).filter((r) => r !== 'ADMIN')
+  const [role, setRole] = useState<Role>(creatableRoles[0] ?? 'RETAILER')
+  const [parentId, setParentId] = useState<number | ''>('')
   const [step, setStep] = useState(0)
-  const [d, setD] = useState<Draft>(readDraft)
+  const [d, setD] = useState<Draft>(() => {
+    const draft = readDraft()
+    return draft.accountCode ? draft : { ...draft, accountCode: suggestCode(creatableRoles[0] ?? 'RETAILER') }
+  })
   const [photo, setPhoto] = useState<File | null>(null)
   const [otp, setOtp] = useState('')
   const [devOtp, setDevOtp] = useState<string | null>(null)
@@ -46,6 +63,23 @@ export function OnboardingPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<{ accountCode: string; username: string; initialPassword: string } | null>(null)
+
+  const candidates = useApiData(() => api.get<UserRow[]>('/users', { status: 'ACTIVE' }), [])
+  const agreementVersion = agreementVersionFor(role)
+
+  // Candidate parents for the chosen role: the signed-in user if its level is allowed, plus active accounts of an
+  // allowed parent level in the user's network.
+  const parents = useMemo(() => {
+    if (!user) return [] as Array<{ id: number; code: string; name: string; role: Role; you: boolean }>
+    const allowed = PARENT_ROLES[role]
+    const own = allowed.includes(user.role) ? [{ id: user.accountId, code: user.accountCode, name: user.displayName, role: user.role, you: true }] : []
+    return own.concat((candidates.data ?? []).filter((u) => allowed.includes(u.role)).map((u) => ({ id: u.id, code: u.accountCode, name: u.displayName, role: u.role, you: false })))
+  }, [candidates.data, role, user])
+
+  useEffect(() => {
+    const own = parents.find((p) => p.you)
+    setParentId(own ? own.id : parents.length === 1 ? parents[0].id : '')
+  }, [parents])
 
   useEffect(() => {
     try {
@@ -61,6 +95,8 @@ export function OnboardingPage() {
 
   const stepProblems: string[][] = [
     [
+      !role && 'Choose the role to create',
+      !parentId && 'Choose the parent account',
       !/^[A-Za-z0-9_-]{3,40}$/.test(d.accountCode) && 'User ID: 3–40 letters, numbers, - or _',
       !d.fullName.trim() && 'Enter the full name',
       !/^\+?[0-9]{7,15}$/.test(d.mobile) && 'Enter a valid mobile number',
@@ -109,12 +145,13 @@ export function OnboardingPage() {
     try {
       const body = new FormData()
       body.append('request', new Blob([JSON.stringify({
+        role, parentId: role === 'ADMIN' ? null : parentId,
         accountCode: d.accountCode, fullName: d.fullName, mobile: d.mobile, email: d.email, address: d.address,
         kycDocumentType: d.kycDocumentType, kycLastFour: d.kycNumber.replace(/\s/g, '').slice(-4),
         bankAccountHolder: d.bankAccountHolder, bankName: d.bankName, bankIfsc: d.bankIfsc.toUpperCase(), bankAccountLastFour: d.accountNumber.slice(-4),
         velocityPerTransaction: Number(d.velocityPerTransaction), velocityDaily: Number(d.velocityDaily),
         commissionPayin: Number(d.commissionPayin), commissionPayout: Number(d.commissionPayout), commissionBillPayment: Number(d.commissionBillPayment),
-        agreementVersion: AGREEMENT_VERSION,
+        agreementVersion,
       })], { type: 'application/json' }))
       body.append('photo', photo)
       const { data } = await apiClient.post('/onboarding/distributors', body, { headers: { 'Content-Type': 'multipart/form-data' } })
@@ -127,17 +164,19 @@ export function OnboardingPage() {
     }
   }
 
+  if (!user) return null
+
   if (done) {
     return (
       <>
         <PageHeader eyebrow="Network" title="Application submitted" />
         <Section>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, alignItems: 'flex-start' }}>
-            <Typography>User ID <b>{done.accountCode}</b> was created for {d.fullName}. Its status is <b>Pending approval</b>: a Platform Admin reviews it next.</Typography>
+            <Typography>{ROLE_LABELS[role]} <b>{done.accountCode}</b> was created for {d.fullName}. Its status is <b>Pending approval</b>: a Platform Admin reviews it next.</Typography>
             <Alert severity="info">Once approved, they sign in with username <b>{done.username}</b> and temporary password <b>{done.initialPassword}</b>. Share these privately; they won't be shown again.</Alert>
             <Box sx={{ display: 'flex', gap: 1 }}>
-              <Button variant="contained" component={RouterLink} to="/approvals">View my applications</Button>
-              <Button variant="outlined" color="inherit" onClick={() => { setDone(null); setD(EMPTY); setStep(0); setVerified(false); setAccepted(false); setPhoto(null) }}>Onboard another</Button>
+              <Button variant="contained" component={RouterLink} to="/approvals">View applications</Button>
+              <Button variant="outlined" color="inherit" onClick={() => { setDone(null); setD({ ...EMPTY, accountCode: suggestCode(role) }); setStep(0); setVerified(false); setAccepted(false); setPhoto(null) }}>Add another</Button>
             </Box>
           </Box>
         </Section>
@@ -147,7 +186,7 @@ export function OnboardingPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Network · new Distributor under you" title="Onboard a distributor" subtitle="Your answers stay when you move between steps. KYC and bank numbers are never saved in the draft." />
+      <PageHeader eyebrow="Network · add a user" title={`Onboard a ${ROLE_LABELS[role]}`} subtitle="Every user is created through these steps and starts as Pending approval. KYC and bank numbers are never saved in the draft." />
       <Box component="ol" aria-label="Onboarding steps" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1.25 }}>
         {STEPS.map((label, i) => {
           const isDone = i < step && stepProblems[i].length === 0
@@ -168,6 +207,14 @@ export function OnboardingPage() {
       <Section title={STEPS[step]}>
         {step === 0 && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+            <TextField select required label="Role to create" value={role} onChange={(e) => { const r = e.target.value as Role; setRole(r); setD({ ...d, accountCode: suggestCode(r) }) }}
+              helperText={creatableRoles.length === 0 ? 'Your role cannot create users' : `You can create: ${creatableRoles.map((r) => ROLE_LABELS[r]).join(', ')}`}>
+              {creatableRoles.map((r) => <MenuItem key={r} value={r}>{ROLE_LABELS[r]}</MenuItem>)}
+            </TextField>
+            <TextField select required label="Parent account" value={parentId} onChange={(e) => setParentId(Number(e.target.value))}
+              helperText={parents.length === 0 ? `You need an active ${parentText(role)} first` : `A ${ROLE_LABELS[role]} belongs to a ${parentText(role)}`}>
+              {parents.map((p) => <MenuItem key={p.id} value={p.id}>{p.code} · {p.name} · {ROLE_LABELS[p.role]}{p.you ? ' (you)' : ''}</MenuItem>)}
+            </TextField>
             <TextField label="User ID (also the sign-in username)" value={d.accountCode} onChange={set('accountCode')} placeholder="PP-DT-3400" />
             <TextField label="Full name" value={d.fullName} onChange={set('fullName')} />
             <TextField label="Email" type="email" value={d.email} onChange={set('email')} />
@@ -218,11 +265,11 @@ export function OnboardingPage() {
         )}
         {step === 4 && (
           <>
-            <Box tabIndex={0} aria-label="Distributor agreement text" sx={{ maxHeight: 200, overflowY: 'auto', p: 2, border: `1px solid ${colors.border}`, borderRadius: 3, bgcolor: '#F9FAFC', fontSize: 14, color: colors.textSecondary }}>
-              <b style={{ color: colors.text }}>PrimePay Distributor Agreement · {AGREEMENT_VERSION}</b><br />
+            <Box tabIndex={0} aria-label={`${ROLE_LABELS[role]} agreement text`} sx={{ maxHeight: 200, overflowY: 'auto', p: 2, border: `1px solid ${colors.border}`, borderRadius: 3, bgcolor: '#F9FAFC', fontSize: 14, color: colors.textSecondary }}>
+              <b style={{ color: colors.text }}>PrimePay {ROLE_LABELS[role]} Agreement · {agreementVersion}</b><br />
               [Agreement text to be supplied by your legal team. The version number and acceptance time are stored with the application.]
             </Box>
-            <FormControlLabel control={<Checkbox checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />} label="I have read and accept the Distributor Agreement and confirm the details are correct." />
+            <FormControlLabel control={<Checkbox checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />} label={`I have read and accept the ${ROLE_LABELS[role]} Agreement and confirm the details are correct.`} />
             {stepProblems.slice(0, 4).some((p) => p.length) && <Alert severity="warning">Some earlier steps are incomplete: {stepProblems.slice(0, 4).flat()[0]}.</Alert>}
           </>
         )}
@@ -240,4 +287,3 @@ export function OnboardingPage() {
     </>
   )
 }
-

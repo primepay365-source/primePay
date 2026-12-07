@@ -39,7 +39,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'users', label: (r) => (r === 'ADMIN' ? 'Users' : 'My network'), path: '/users', icon: GroupsOutlined, roles: NETWORK },
   { key: 'approvals', label: (r) => (r === 'ADMIN' ? 'Approvals' : 'My applications'), path: '/approvals', icon: FactCheckOutlined, roles: ['ADMIN', 'MASTER_DISTRIBUTOR'] },
   { key: 'hierarchy', label: 'Hierarchy', path: '/hierarchy', icon: AccountTreeOutlined, roles: NETWORK },
-  { key: 'onboarding', label: 'Onboard distributor', path: '/distributors/onboard', icon: PersonAddAltOutlined, roles: ['ADMIN', 'MASTER_DISTRIBUTOR'] },
+  // Create any user through the full onboarding wizard; every creator role (not Retailer) can reach it.
+  { key: 'onboarding', label: 'Add user', path: '/distributors/onboard', icon: PersonAddAltOutlined, roles: NETWORK },
   { key: 'bills', label: 'Bill payments', path: '/bills', icon: CreditCardOutlined, roles: BUSINESS },
   { key: 'addFunds', label: 'Add funds', path: '/add-funds', icon: AddCardOutlined, roles: BUSINESS },
   { key: 'withdraw', label: 'Withdraw funds', path: '/withdraw', icon: PaymentsOutlined, roles: BUSINESS },

@@ -25,7 +25,7 @@ function greeting(now: Date): string {
 }
 
 const CTA: Record<string, [string, string]> = {
-  ADMIN: ['Add user', '/users?add=1'],
+  ADMIN: ['Add user', '/distributors/onboard'],
   SUPER_DISTRIBUTOR: ['Add funds', '/add-funds'],
   MASTER_DISTRIBUTOR: ['Add funds', '/add-funds'],
   DISTRIBUTOR: ['Add funds', '/add-funds'],
