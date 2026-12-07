@@ -155,6 +155,10 @@ public class ReportService {
                 }
             } else {
                 kpis.add(new Kpi("My wallet · available", available, "money", "Ledger " + ledgerBalance.toPlainString(), "dark"));
+                // Commission is kept in a separate wallet; show its available balance beside the main wallet.
+                BigDecimal commissionAvailable = wallets.findByAccountIdAndWalletType(actor.getId(), WalletType.COMMISSION)
+                        .map(Wallet::getAvailableBalance).orElse(BigDecimal.ZERO);
+                kpis.add(new Kpi("My commission · available", commissionAvailable, "money", "Commission you have earned", null));
                 kpis.add(new Kpi("Business today", volume(todayTx), "money", count(todayTx, TxnStatus.SUCCESS) + " successful transactions", null));
                 kpis.add(new Kpi("Business this month", volume(month), "money", count(month, TxnStatus.SUCCESS) + " successful transactions", null));
                 Map<AccountRole, Long> network = scope.stream().filter(id -> !id.equals(actor.getId())).map(byId::get)

@@ -67,6 +67,7 @@ export function WalletPage() {
               <Typography variant="caption" color="text.secondary">Commission you earn is credited here, kept separate from your main balance.</Typography>
               <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 'auto' }}>
                 <Button variant="outlined" disabled={s.commissionBalance <= 0} onClick={() => setMoveOpen(true)}>Move to main</Button>
+                <Button variant="text" component={RouterLink} to="/commissions/statement">View statement</Button>
               </Box>
             </Box>
           )}

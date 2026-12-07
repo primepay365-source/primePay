@@ -26,6 +26,8 @@ export interface NavItem {
   path: string
   icon: SvgIconComponent
   roles: readonly Role[]
+  /** Roles that can open the page (so the route stays allowed) but don't get a sidebar link — they reach it elsewhere. */
+  hiddenFor?: readonly Role[]
 }
 
 const BUSINESS: readonly Role[] = ['SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR', 'RETAILER']
@@ -45,8 +47,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'transactions', label: 'Transactions', path: '/transactions', icon: ReceiptLongOutlined, roles: ROLES },
   { key: 'adjustments', label: 'Adjustments', path: '/admin/adjustments', icon: TuneOutlined, roles: ['ADMIN'] },
   { key: 'commission', label: 'Commission rules', path: '/commissions', icon: PercentOutlined, roles: ['ADMIN'] },
-  // Retailers earn no commission, so they have no commission report / "My commission" screen.
-  { key: 'statement', label: (r) => (r === 'ADMIN' ? 'Commission report' : 'My commission'), path: '/commissions/statement', icon: PercentOutlined, roles: NETWORK },
+  // Retailers earn no commission (not in roles). Distributors reach "My commission" from the wallet page, not the
+  // sidebar, so it's hidden for the business roles; the Platform Admin keeps the "Commission report" link.
+  { key: 'statement', label: (r) => (r === 'ADMIN' ? 'Commission report' : 'My commission'), path: '/commissions/statement', icon: PercentOutlined, roles: NETWORK, hiddenFor: BUSINESS },
   { key: 'limits', label: 'Limits', path: '/limits', icon: SpeedOutlined, roles: ['ADMIN'] },
   { key: 'reports', label: 'Reports', path: '/reports', icon: AssessmentOutlined, roles: ROLES },
   { key: 'reconciliation', label: 'Reconciliation', path: '/admin/reconciliation', icon: BalanceOutlined, roles: ['ADMIN'] },
@@ -56,7 +59,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 ]
 
 export function navItemsFor(role: Role): NavItem[] {
-  return NAV_ITEMS.filter((item) => item.roles.includes(role))
+  return NAV_ITEMS.filter((item) => item.roles.includes(role) && !item.hiddenFor?.includes(role))
 }
 
 export function navLabel(item: NavItem, role: Role): string {
