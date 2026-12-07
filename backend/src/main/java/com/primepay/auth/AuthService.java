@@ -64,6 +64,10 @@ public class AuthService {
     private final int maxResends;
     private final int maxChallengesPerWindow;
     private final SecureRandom random = new SecureRandom();
+
+    /** Demo toggle: when false, sign-in issues the session right after the password, skipping the OTP step. */
+    @org.springframework.beans.factory.annotation.Value("${app.security.login-otp-required:true}")
+    private boolean loginOtpRequired;
     /** Spends BCrypt time on unknown identifiers so the response time doesn't reveal which accounts exist. */
     private final String dummyHash;
 
@@ -125,6 +129,13 @@ public class AuthService {
                     + user.remainingAttempts() + " attempts left before the account is locked.");
         }
         requireActive(user);
+        if (!loginOtpRequired) {
+            // Demo mode: no second factor — issue the session right after the password.
+            user.registerSuccessfulLogin(now);
+            audit.recordIndependent(account.getId(), account.getAccountCode(), "LOGIN", "USER", account.getAccountCode(),
+                    AuditService.SUCCESS, "password-only sign-in (OTP disabled)");
+            return new LoginChallengeResponse(null, null, null, null, 0, 0, 0, null, null, issueToken(user));
+        }
         if (otps.countByAccountIdAndPurposeAndCreatedAtAfter(account.getId(), LOGIN, now.minus(CHALLENGE_WINDOW)) >= maxChallengesPerWindow) {
             throw new BusinessException(ErrorCode.RATE_LIMITED, "Too many sign-in codes were requested. Wait 15 minutes and try again.");
         }
@@ -413,7 +424,7 @@ public class AuthService {
         String emailMasked = account.getEmail() == null || account.getEmail().isBlank() ? null : ContactNormalizer.maskEmail(account.getEmail());
         String mobileMasked = account.getMobile() == null || account.getMobile().isBlank() ? null : ContactNormalizer.maskMobile(account.getMobile());
         return new LoginChallengeResponse(c.getChallengeRef(), c.getChannel(), c.getDestinationMasked(), c.getExpiresAt(),
-                codeLength, wait, Math.max(0, maxResends - c.getResendCount()), emailMasked, mobileMasked);
+                codeLength, wait, Math.max(0, maxResends - c.getResendCount()), emailMasked, mobileMasked, null);
     }
 
     private String newCode() {

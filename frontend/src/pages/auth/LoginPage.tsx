@@ -20,8 +20,10 @@ import { loginSchema, type LoginForm } from '../../validation/authSchemas'
  * Errors surface through the app-wide error popup; only inline field validation stays on the form.
  */
 export function LoginPage() {
-  const { startLogin, signOutReason } = useAuth()
+  const { startLogin, signOutReason, loginWithSession } = useAuth()
   const { reportError } = useError()
+  const navigate = useNavigate()
+  const location = useLocation()
   const [showPassword, setShowPassword] = useState(false)
   const [challenge, setChallenge] = useState<LoginChallenge | null>(null)
 
@@ -36,7 +38,15 @@ export function LoginPage() {
 
   const onSubmit = handleSubmit(async (values) => {
     try {
-      setChallenge(await startLogin(values.identifier, values.password, values.remember))
+      const result = await startLogin(values.identifier, values.password, values.remember)
+      if (result.session) {
+        // OTP disabled (demo): the token came back with step 1, so sign in directly.
+        await loginWithSession(result.session)
+        const from = (location.state as { from?: string } | null)?.from
+        navigate(from && from !== '/login' ? from : '/dashboard', { replace: true })
+      } else {
+        setChallenge(result)
+      }
     } catch (error) {
       reportError(error) // shown in the app-wide error popup
     }

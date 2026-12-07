@@ -8,5 +8,7 @@ import java.time.OffsetDateTime;
  */
 public record LoginChallengeResponse(String challengeId, String channel, String destination, OffsetDateTime expiresAt,
                                      int codeLength, int resendAfterSeconds, int resendsLeft,
-                                     String emailMasked, String mobileMasked) {
+                                     String emailMasked, String mobileMasked,
+                                     /** When OTP is disabled (demo), the session token is returned directly here; null otherwise. */
+                                     LoginResponse session) {
 }

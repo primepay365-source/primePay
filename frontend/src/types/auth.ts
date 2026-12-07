@@ -17,6 +17,8 @@ export interface LoginChallenge {
   emailMasked?: string | null
   /** Masked mobile on the account, if any — the "Mobile OTP" option is offered only when present. */
   mobileMasked?: string | null
+  /** When OTP is disabled (demo), the session token is returned here and sign-in completes without a code. */
+  session?: LoginResponse | null
 }
 
 export interface LoginResponse {

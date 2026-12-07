@@ -3,7 +3,7 @@ import { AuthContext, type AuthContextValue, type AuthStatus, type SignOutReason
 import { setUnauthorizedHandler } from '../../services/apiClient'
 import { authService } from '../../services/authService'
 import { sessionStore } from '../../services/sessionStore'
-import type { CurrentUser } from '../../types/auth'
+import type { CurrentUser, LoginResponse } from '../../types/auth'
 
 const RETURN_KEY = 'primepay.returnSession'
 function readReturnLabel(): string | null {
@@ -116,9 +116,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated')
   }, [logout])
 
+  const loginWithSession = useCallback(async (session: LoginResponse) => {
+    sessionStore.write({ accessToken: session.accessToken, expiresAt: session.expiresAt })
+    const me = await authService.me()
+    setUser(me)
+    setStatus('authenticated')
+    setSignOutReason(null)
+    return me
+  }, [])
+
   const value = useMemo<AuthContextValue>(
-    () => ({ status, user, signOutReason, startLogin, completeLogin, resendLoginCode, sendLoginCode, logout, switchTo, returnToSelf, impersonating }),
-    [status, user, signOutReason, startLogin, completeLogin, resendLoginCode, sendLoginCode, logout, switchTo, returnToSelf, impersonating],
+    () => ({ status, user, signOutReason, startLogin, completeLogin, loginWithSession, resendLoginCode, sendLoginCode, logout, switchTo, returnToSelf, impersonating }),
+    [status, user, signOutReason, startLogin, completeLogin, loginWithSession, resendLoginCode, sendLoginCode, logout, switchTo, returnToSelf, impersonating],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
