@@ -110,7 +110,10 @@ public class ReportService {
             BigDecimal allBalances = wallets.findAll().stream().map(Wallet::getLedgerBalance).reduce(BigDecimal.ZERO, BigDecimal::add);
             List<AgentAccount> users = byId.values().stream().filter(a -> a.getRole() != AccountRole.ADMIN).toList();
             long active = users.stream().filter(AgentAccount::isActive).count();
+            // The Platform Admin has no personal wallet; its "commission" is the platform's share of commission.
+            CommissionStats.Totals totals = commission.platformTotals(monthStart);
             kpis.add(new Kpi("Wallet balances (all users)", allBalances, "money", wallets.count() + " wallets", "dark"));
+            kpis.add(new Kpi("Commission · platform share", totals.platform(), "money", "Platform's commission share this month", null));
             kpis.add(new Kpi("Business volume today", volume(todayTx), "money", count(todayTx, TxnStatus.SUCCESS) + " successful transactions", null));
             kpis.add(new Kpi("Success / failed / pending today", null, "text",
                     count(todayTx, TxnStatus.SUCCESS) + " / " + count(todayTx, TxnStatus.FAILED) + " / " + count(todayTx, TxnStatus.PENDING), null));
@@ -119,7 +122,6 @@ public class ReportService {
             for (AccountRole role : List.of(AccountRole.SUPER_DISTRIBUTOR, AccountRole.MASTER_DISTRIBUTOR, AccountRole.DISTRIBUTOR, AccountRole.RETAILER)) {
                 breakdown.add(new BreakdownRow(label(role), BigDecimal.valueOf(users.stream().filter(u -> u.getRole() == role).count()), "count"));
             }
-            CommissionStats.Totals totals = commission.platformTotals(monthStart);
             commissionTotal = totals.paid().add(totals.platform());
             commissionLines.add(new BreakdownRow("Paid to the network", totals.paid(), "money"));
             commissionLines.add(new BreakdownRow("Platform share", totals.platform(), "money"));
