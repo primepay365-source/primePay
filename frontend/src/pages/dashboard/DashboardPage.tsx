@@ -39,6 +39,8 @@ export function DashboardPage() {
   const { data, error, loading, reload } = useApiData(() => api.get<Dashboard>('/reports/dashboard'), [])
   const commission = useApiData(() => api.get<CommissionStatement>('/commissions/statement'), [])
   if (!user) return null
+  // Retailers earn no commission, so the dashboard shows no commission figures for them.
+  const showCommission = user.role !== 'RETAILER'
   const [ctaLabel, ctaHref] = CTA[user.role]
   const maxBreak = Math.max(1, ...(data?.breakdown.map((b) => b.value) ?? [1]))
 
@@ -60,7 +62,7 @@ export function DashboardPage() {
       {data && (
         <>
           <KpiRow kpis={data.kpis} />
-          {(data.network.length > 0 || commission.data) && (
+          {(data.network.length > 0 || (showCommission && commission.data)) && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
               {data.network.length > 0 && (
                 <Section title={user.role === 'ADMIN' ? 'Users by level' : 'My network'} actions={<Button component={RouterLink} to="/hierarchy" size="small">Hierarchy</Button>} sx={{ flex: '2 1 480px', minWidth: 0 }}>
@@ -74,7 +76,7 @@ export function DashboardPage() {
                   </Box>
                 </Section>
               )}
-              {commission.data && (
+              {showCommission && commission.data && (
                 <Section title={user.role === 'ADMIN' ? 'Commission (all time)' : 'My commission (all time)'} actions={<Button component={RouterLink} to="/commissions/statement" size="small">{user.role === 'ADMIN' ? 'Report' : 'History'}</Button>} sx={{ flex: '1 1 300px', minWidth: 0 }}>
                   {([
                     [user.role === 'ADMIN' ? 'Total generated' : 'Total earned', commission.data.earnedAllTime],
@@ -126,15 +128,17 @@ export function DashboardPage() {
             <Section title="Recent transactions" actions={<Button component={RouterLink} to="/transactions" size="small">View all</Button>} padded={false} sx={{ flex: '2 1 560px', minWidth: 0 }}>
               <TransactionTable rows={data.recent} compact emptyHint="Transactions in your scope appear here." />
             </Section>
-            <Section title="Commission this month" actions={<Button component={RouterLink} to="/commissions/statement" size="small">{user.role === 'ADMIN' ? 'Report' : 'Statement'}</Button>} sx={{ flex: '1 1 300px', minWidth: 0 }}>
-              <Typography sx={{ fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{money(data.commissionTotal)}</Typography>
-              {data.commissionLines.map((l) => (
-                <Box key={l.label} sx={{ display: 'flex', justifyContent: 'space-between', py: 1, borderBottom: `1px solid ${colors.border}` }}>
-                  <Typography variant="body2" color="text.secondary">{l.label}</Typography>
-                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{l.format === 'money' ? money(l.value) : count(l.value)}</Typography>
-                </Box>
-              ))}
-            </Section>
+            {showCommission && (
+              <Section title="Commission this month" actions={<Button component={RouterLink} to="/commissions/statement" size="small">{user.role === 'ADMIN' ? 'Report' : 'Statement'}</Button>} sx={{ flex: '1 1 300px', minWidth: 0 }}>
+                <Typography sx={{ fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{money(data.commissionTotal)}</Typography>
+                {data.commissionLines.map((l) => (
+                  <Box key={l.label} sx={{ display: 'flex', justifyContent: 'space-between', py: 1, borderBottom: `1px solid ${colors.border}` }}>
+                    <Typography variant="body2" color="text.secondary">{l.label}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 700 }}>{l.format === 'money' ? money(l.value) : count(l.value)}</Typography>
+                  </Box>
+                ))}
+              </Section>
+            )}
           </Box>
         </>
       )}

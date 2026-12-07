@@ -1,5 +1,7 @@
-import { Alert, Box, Button, LinearProgress, Link, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, IconButton, InputAdornment, LinearProgress, Link, TextField, Typography } from '@mui/material'
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded'
+import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined'
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined'
 import { useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { PageHeader } from '../../components/common/PageHeader'
@@ -130,6 +132,7 @@ export function ForgotPasswordPage() {
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [showPw, setShowPw] = useState(false)
   const [info, setInfo] = useState<{ message: string; devOtp: string | null; maskedDestination: string | null } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -185,8 +188,15 @@ export function ForgotPasswordPage() {
         {step === 2 && (
           <>
             <Typography variant="h1" sx={{ fontSize: 26 }}>Choose a new password</Typography>
-            <TextField label="New password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            <TextField label="Confirm new password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={!!confirm && confirm !== password} />
+            <TextField label="New password" type={showPw ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)}
+              slotProps={{ input: { endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw((v) => !v)} edge="end" sx={{ width: 44, height: 44 }}>
+                    {showPw ? <VisibilityOffOutlined /> : <VisibilityOutlined />}
+                  </IconButton>
+                </InputAdornment>
+              ) } }} />
+            <TextField label="Confirm new password" type={showPw ? 'text' : 'password'} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} error={!!confirm && confirm !== password} />
             <PasswordRules password={password} />
             {error && <Alert severity="error">{error}</Alert>}
             <Box sx={{ display: 'flex', gap: 1 }}><Button variant="outlined" color="inherit" onClick={() => setStep(1)}>Back</Button><Button variant="contained" sx={{ flex: 1 }} disabled={busy || !strong(password) || password !== confirm} onClick={reset}>Reset password</Button></Box>

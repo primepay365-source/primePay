@@ -23,15 +23,17 @@ export function MainWalletPanel({ wallet, limit, note, countLabel }: { wallet: W
 }
 
 /** Recent transactions of one service, with an optional action per row (for example Recheck on a pending bill). */
-export function RecentList({ title, rows, empty, action, describe }: {
+export function RecentList({ title, rows, empty, action, describe, allHref = '/transactions' }: {
   title: string
   rows: Transaction[] | null
   empty: string
   describe: (t: Transaction) => string
   action?: (t: Transaction) => React.ReactNode
+  /** Where "All …" links. Defaults to every transaction; pass a type-filtered link to keep it to one service. */
+  allHref?: string
 }) {
   return (
-    <Section title={title} actions={<Button size="small" component={RouterLink} to="/transactions">All transactions</Button>} padded={false}>
+    <Section title={title} actions={<Button size="small" component={RouterLink} to={allHref}>All {title.replace(/ history$/i, '').toLowerCase()}</Button>} padded={false}>
       {rows && rows.length === 0 && <Typography color="text.secondary" sx={{ px: 2, pb: 2 }}>{empty}</Typography>}
       {rows && rows.length > 0 && (
         <Box sx={{ overflowX: 'auto' }}>

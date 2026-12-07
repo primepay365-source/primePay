@@ -182,7 +182,7 @@ export function BillPaymentPage() {
       </Box>
 
       <Box sx={{ mt: 2 }}>
-        <RecentList title="Bill payment history" rows={history.data?.items ?? null} empty="No bill payments yet."
+        <RecentList title="Bill payment history" allHref="/transactions?type=BILL_PAYMENT" rows={history.data?.items ?? null} empty="No bill payments yet."
           describe={(t) => `${t.billerName ?? 'Credit card'} ••${t.cardLast4 ?? ''}${t.customerName ? ' · ' + t.customerName : ''}`}
           action={(t) => t.status === 'PENDING'
             ? <Button size="small" variant="outlined" disabled={rechecking === t.id} onClick={() => recheck(t)}>{rechecking === t.id ? 'Checking…' : 'Recheck'}</Button>

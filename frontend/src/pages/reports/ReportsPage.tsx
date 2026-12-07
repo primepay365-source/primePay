@@ -25,7 +25,7 @@ const REPORTS: ReportDef[] = [
   { key: 'add-funds', label: 'Add funds', group: 'Services' },
   { key: 'payout', label: 'Withdrawals', group: 'Services' },
   { key: 'failed', label: 'Failed transactions', group: 'Transactions' },
-  { key: 'commission', label: 'Commission', group: 'Commission' },
+  { key: 'commission', label: 'Commission', group: 'Commission', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR'] },
   { key: 'retailer', label: 'Retailers', group: 'Network', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR'] },
   { key: 'distributor', label: 'Distributors', group: 'Network', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR'] },
   { key: 'master', label: 'Master Distributors', group: 'Network', roles: ['ADMIN', 'SUPER_DISTRIBUTOR'] },

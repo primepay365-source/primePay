@@ -1,5 +1,6 @@
 import { Box, Button, Chip, MenuItem, TextField, Typography } from '@mui/material'
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/common/PageHeader'
 import { ErrorCard, LoadingCard } from '../../components/common/PageState'
 import { Section } from '../../components/common/Section'
@@ -18,9 +19,12 @@ const STATUSES: Array<TxnStatus | ''> = ['', 'SUCCESS', 'PENDING', 'FAILED', 'RE
 
 export function TransactionsPage() {
   const { user } = useAuth()
+  const [searchParams] = useSearchParams()
+  // Opened from a service's "All …" link with ?type=…, so the list starts filtered to that one service.
+  const initialType = TYPES.some(([v]) => v && v === searchParams.get('type')) ? searchParams.get('type')! : ''
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
-  const [type, setType] = useState('')
+  const [type, setType] = useState(initialType)
   const [status, setStatus] = useState<TxnStatus | ''>('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')

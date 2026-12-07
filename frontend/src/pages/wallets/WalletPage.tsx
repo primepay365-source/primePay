@@ -35,7 +35,9 @@ export function WalletPage() {
     { id: 'desc', header: 'Description', accessorKey: 'description' },
     { id: 'debit', header: 'Debit (₹)', accessorFn: (r) => (r.direction === 'DR' ? r.amount : null), cell: ({ getValue }) => amount(getValue() as number) },
     { id: 'credit', header: 'Credit (₹)', accessorFn: (r) => (r.direction === 'CR' ? r.amount : null), cell: ({ getValue }) => <Box component="span" sx={{ color: colors.successText }}>{amount(getValue() as number)}</Box> },
-    { id: 'balance', header: 'Balance (₹)', accessorKey: 'balanceAfter', cell: ({ getValue }) => amount(getValue() as number) },
+    // Opening balance for the row = closing balance before this entry was applied.
+    { id: 'opening', header: 'Opening (₹)', accessorFn: (r) => (r.direction === 'CR' ? r.balanceAfter - r.amount : r.balanceAfter + r.amount), cell: ({ getValue }) => amount(getValue() as number) },
+    { id: 'balance', header: 'Closing (₹)', accessorKey: 'balanceAfter', cell: ({ getValue }) => amount(getValue() as number) },
   ]
 
   const s = summary.data
@@ -57,15 +59,17 @@ export function WalletPage() {
               {user.role !== 'ADMIN' && <Button variant="contained" component={RouterLink} to="/add-funds" sx={{ bgcolor: '#FFFFFF', color: colors.navy900, '&:hover': { bgcolor: '#EEF1F6' } }}>Add funds</Button>}
             </Box>
           </Box>
-          <Box sx={{ flex: '1 1 300px', borderRadius: 4.5, p: 3, border: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-            <Typography variant="overline" color="text.secondary">Commission wallet</Typography>
-            <Typography sx={{ fontSize: 30, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{money(s.commissionBalance)}</Typography>
-            <Typography variant="caption" color="text.secondary">Commission you earn is credited here, kept separate from your main balance.</Typography>
-            <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 'auto' }}>
-              <Button variant="outlined" disabled={s.commissionBalance <= 0} onClick={() => setMoveOpen(true)}>Move to main</Button>
-              {user.role === 'RETAILER' && <Button variant="text" component={RouterLink} to="/withdraw">Withdraw…</Button>}
+          {/* Retailers earn no commission, so they have a main wallet only — no commission wallet card. */}
+          {user.role !== 'RETAILER' && (
+            <Box sx={{ flex: '1 1 300px', borderRadius: 4.5, p: 3, border: `1px solid ${colors.border}`, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+              <Typography variant="overline" color="text.secondary">Commission wallet</Typography>
+              <Typography sx={{ fontSize: 30, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{money(s.commissionBalance)}</Typography>
+              <Typography variant="caption" color="text.secondary">Commission you earn is credited here, kept separate from your main balance.</Typography>
+              <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mt: 'auto' }}>
+                <Button variant="outlined" disabled={s.commissionBalance <= 0} onClick={() => setMoveOpen(true)}>Move to main</Button>
+              </Box>
             </Box>
-          </Box>
+          )}
           <Section sx={{ flex: '2 1 480px', minWidth: 0 }}>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 2.5 }}>
               {([
@@ -115,7 +119,7 @@ export function WalletPage() {
         }
       >
         {statement.data ? (
-          <DataTable data={statement.data} columns={columns} numeric={['debit', 'credit', 'balance']} caption="Wallet statement" emptyTitle="No ledger entries" emptyHint="Every credit and debit to your wallet appears here." />
+          <DataTable data={statement.data} columns={columns} numeric={['debit', 'credit', 'opening', 'balance']} caption="Wallet statement" emptyTitle="No ledger entries" emptyHint="Every credit and debit to your wallet appears here." />
         ) : (
           <LoadingCard />
         )}
@@ -197,10 +201,10 @@ function LoadDialog({ onClose, onDone }: { onClose: () => void; onDone: () => vo
       <DialogTitle sx={{ fontWeight: 700 }}>Load wallet</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: '8px !important' }}>
         {done ? (
-          <Alert severity="success">Request {done.referenceNo} for {money(done.amount)} was sent. A Platform Admin credits your wallet once the bank payment is matched.</Alert>
+          <Alert severity="success">{money(done.amount)} was added to your main wallet. Reference {done.referenceNo}.</Alert>
         ) : (
           <>
-            <Typography variant="body2" color="text.secondary">Tell us about a bank transfer you made to PrimePay. Funds are credited after an admin matches the payment.</Typography>
+            <Typography variant="body2" color="text.secondary">Add money to your main wallet. In this development build the amount is credited instantly — no admin approval.</Typography>
             <TextField label="Amount (₹)" type="number" value={value} onChange={(e) => setValue(e.target.value)} slotProps={{ htmlInput: { min: 1, step: '0.01' } }} />
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
               <TextField select label="Payment mode" value={mode} onChange={(e) => setMode(e.target.value)}>
@@ -215,7 +219,7 @@ function LoadDialog({ onClose, onDone }: { onClose: () => void; onDone: () => vo
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose} color="inherit" variant="outlined">{done ? 'Close' : 'Cancel'}</Button>
-        {!done && <Button variant="contained" onClick={submit} disabled={busy || !value || utr.length < 6}>{busy ? 'Sending…' : 'Submit load request'}</Button>}
+        {!done && <Button variant="contained" onClick={submit} disabled={busy || !value || utr.length < 6}>{busy ? 'Loading…' : 'Load wallet'}</Button>}
       </DialogActions>
     </Dialog>
   )

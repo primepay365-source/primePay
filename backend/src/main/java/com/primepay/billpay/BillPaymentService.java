@@ -181,7 +181,9 @@ public class BillPaymentService {
         switch (result.status()) {
             case "SUCCESS" -> {
                 recorder.move(txn, TxnStatus.SUCCESS, "Biller confirmed payment · ref " + result.providerRef(), null);
-                commission.distribute(txn, retailer);
+                // The account that pays the bill never earns commission on its own payment: only the platform
+                // (and any upline whose level the service's rule rewards) is paid. uplinesOnly excludes the payer.
+                commission.distribute(txn, retailer, true);
                 notifications.notify(retailer.getId(), NotificationService.MONEY, "Bill paid",
                         Money.format(txn.getAmount()) + " paid to " + txn.getBillerName() + " card ••" + txn.getCardLast4() + ". Ref " + txn.getReferenceNo() + ".",
                         "/transactions/" + txn.getId());

@@ -1,6 +1,8 @@
-import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Radio, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
+import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputAdornment, Radio, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material'
 import AccountBalanceOutlined from '@mui/icons-material/AccountBalanceOutlined'
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
+import SearchOutlined from '@mui/icons-material/SearchOutlined'
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined'
 import { useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { ConfirmDialog } from '../../components/common/ConfirmDialog'
@@ -8,13 +10,37 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { Section } from '../../components/common/Section'
 import { StatusChip } from '../../components/common/StatusChip'
 import { ReviewRow, StatusDialog } from '../../components/common/StatusDialog'
+import { useAuth } from '../../hooks/useAuth'
 import { errorMessage, useApiData } from '../../hooks/useApiData'
 import { api, newIdempotencyKey } from '../../services/api'
 import { colors } from '../../theme/tokens'
 import type { LimitStatus, Transaction, WalletSummary } from '../../types/domain'
 import type { AddBeneficiaryResult, Beneficiary } from '../../types/services'
-import { money } from '../../utils/format'
+import { dateTime, money } from '../../utils/format'
 import { MainWalletPanel, RecentList } from './ServiceParts'
+
+/** Read-only "full details" of a saved bank account, so a retailer can check it before sending money. */
+function AccountDetailsDialog({ account, onClose }: { account: Beneficiary | null; onClose: () => void }) {
+  return (
+    <Dialog open={!!account} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>Account details</DialogTitle>
+      <DialogContent>
+        {account && <>
+          <ReviewRow label="Account holder" value={account.verifiedName ?? account.holderName} />
+          {account.verifiedName && account.verifiedName !== account.holderName && <ReviewRow label="Name you entered" value={account.holderName} />}
+          <ReviewRow label="Bank" value={account.bankName} />
+          <ReviewRow label="Account number" value={account.accountMasked} />
+          <ReviewRow label="IFSC" value={account.ifsc} />
+          <ReviewRow label="Status" value={account.status === 'VERIFIED' ? 'Verified' : 'Not verified'} />
+          <ReviewRow label="Added on" value={dateTime(account.createdAt)} />
+        </>}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button variant="contained" onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
 
 /** Add-account dialog: the bank verifies the account; only a verified account can receive money. */
 function AddAccountDialog({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded: (r: AddBeneficiaryResult) => void }) {
@@ -66,6 +92,8 @@ function AddAccountDialog({ open, onClose, onAdded }: { open: boolean; onClose: 
 
 /** Withdraw funds: transfer from the main wallet to one of the retailer's verified bank accounts. */
 export function WithdrawPage() {
+  const { user } = useAuth()
+  const isRetailer = user?.role === 'RETAILER'
   const wallet = useApiData(() => api.get<WalletSummary>('/wallets/me'), [])
   const limits = useApiData(() => api.get<LimitStatus[]>('/wallets/me/limits'), [])
   const services = useApiData(() => api.get<{ serviceCode: string; feeAmount: number; enabled: boolean }[]>('/services'), [])
@@ -79,6 +107,8 @@ export function WithdrawPage() {
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [removing, setRemoving] = useState<Beneficiary | null>(null)
+  const [viewing, setViewing] = useState<Beneficiary | null>(null)
+  const [search, setSearch] = useState('')
   const [review, setReview] = useState(false)
   const [key, setKey] = useState(newIdempotencyKey)
   const [busy, setBusy] = useState(false)
@@ -91,6 +121,9 @@ export function WithdrawPage() {
   const verified = (accounts.data ?? []).filter((a) => a.status === 'VERIFIED')
   const account = verified.find((a) => a.id === selected) ?? null
   const amount = Number(amountText)
+  const q = search.trim().toLowerCase()
+  const visibleAccounts = (accounts.data ?? []).filter((a) => !q
+    || [a.verifiedName, a.holderName, a.bankName, a.accountMasked, a.ifsc].some((v) => (v ?? '').toLowerCase().includes(q)))
 
   const problems: string[] = []
   if (!account) problems.push('Choose a verified bank account.')
@@ -125,7 +158,11 @@ export function WithdrawPage() {
         actions={<Button variant="contained" onClick={() => setAdding(true)}>Add bank account</Button>} />
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'flex-start' }}>
         <Box sx={{ flex: '2 1 520px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <Section title="Saved bank accounts" padded>
+          <Section title="Saved bank accounts" padded
+            actions={(accounts.data?.length ?? 0) > 0 ? (
+              <TextField size="small" placeholder="Search accounts" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ minWidth: 220 }}
+                slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchOutlined fontSize="small" /></InputAdornment> } }} />
+            ) : undefined}>
             {notice && <Alert severity={notice.ok ? 'success' : 'error'} onClose={() => setNotice(null)}>{notice.text}</Alert>}
             {accounts.data?.length === 0 && (
               <Box sx={{ textAlign: 'center', py: 3 }}>
@@ -134,7 +171,10 @@ export function WithdrawPage() {
                 <Typography color="text.secondary" variant="body2">Add an account to withdraw funds to it.</Typography>
               </Box>
             )}
-            {(accounts.data ?? []).map((a) => (
+            {(accounts.data?.length ?? 0) > 0 && visibleAccounts.length === 0 && (
+              <Typography color="text.secondary" variant="body2" sx={{ py: 2, textAlign: 'center' }}>No saved account matches "{search}".</Typography>
+            )}
+            {visibleAccounts.map((a) => (
               <Box key={a.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5, borderRadius: 2, border: `1px solid ${selected === a.id ? colors.indigo600 : colors.border}`,
                 bgcolor: selected === a.id ? colors.indigo50 : 'transparent', opacity: a.status === 'VERIFIED' ? 1 : 0.75 }}>
                 <Radio checked={selected === a.id} disabled={a.status !== 'VERIFIED'} onChange={() => setSelected(a.id)} inputProps={{ 'aria-label': `${a.bankName} ${a.accountMasked}` }} />
@@ -143,6 +183,7 @@ export function WithdrawPage() {
                   <Typography variant="body2" color="text.secondary">{a.bankName} · a/c {a.accountMasked} · {a.ifsc}</Typography>
                 </Box>
                 <StatusChip status={a.status} label={a.status === 'VERIFIED' ? 'Verified' : 'Not verified'} />
+                <Tooltip title="View details"><IconButton aria-label={`View ${a.accountMasked}`} onClick={() => setViewing(a)}><VisibilityOutlined /></IconButton></Tooltip>
                 <Tooltip title="Remove"><IconButton aria-label={`Remove ${a.accountMasked}`} onClick={() => setRemoving(a)}><DeleteOutline /></IconButton></Tooltip>
               </Box>
             ))}
@@ -153,13 +194,16 @@ export function WithdrawPage() {
               <TextField label="To account" value={account ? `${account.bankName} ${account.accountMasked}` : 'Select a verified account above'} disabled />
               <TextField label="Amount (₹)" type="number" value={amountText} onChange={(e) => setAmountText(e.target.value)} slotProps={{ htmlInput: { min: 1, step: '0.01' } }} />
             </Box>
-            <Box>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>Withdraw from</Typography>
-              <ToggleButtonGroup exclusive value={source} onChange={(_, v) => v && setSource(v)} aria-label="Wallet to withdraw from">
-                <ToggleButton value="MAIN" sx={{ px: 2.5, textTransform: 'none' }}>Main · {money(wallet.data?.availableBalance ?? 0)}</ToggleButton>
-                <ToggleButton value="COMMISSION" sx={{ px: 2.5, textTransform: 'none' }}>Commission · {money(wallet.data?.commissionBalance ?? 0)}</ToggleButton>
-              </ToggleButtonGroup>
-            </Box>
+            {/* Retailers have a main wallet only, so there is no wallet to choose from. */}
+            {!isRetailer && (
+              <Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>Withdraw from</Typography>
+                <ToggleButtonGroup exclusive value={source} onChange={(_, v) => v && setSource(v)} aria-label="Wallet to withdraw from">
+                  <ToggleButton value="MAIN" sx={{ px: 2.5, textTransform: 'none' }}>Main · {money(wallet.data?.availableBalance ?? 0)}</ToggleButton>
+                  <ToggleButton value="COMMISSION" sx={{ px: 2.5, textTransform: 'none' }}>Commission · {money(wallet.data?.commissionBalance ?? 0)}</ToggleButton>
+                </ToggleButtonGroup>
+              </Box>
+            )}
             <ToggleButtonGroup exclusive value={mode} onChange={(_, v) => v && setMode(v)} aria-label="Transfer mode">
               <ToggleButton value="IMPS" sx={{ px: 3, textTransform: 'none' }}>IMPS · instant · up to ₹ 25,000</ToggleButton>
               <ToggleButton value="NEFT" sx={{ px: 3, textTransform: 'none' }}>NEFT</ToggleButton>
@@ -175,7 +219,7 @@ export function WithdrawPage() {
       </Box>
 
       <Box sx={{ mt: 2 }}>
-        <RecentList title="Withdrawal history" rows={history.data?.items ?? null} empty="No withdrawals yet."
+        <RecentList title="Withdrawal history" allHref="/transactions?type=PAYOUT" rows={history.data?.items ?? null} empty="No withdrawals yet."
           describe={(t) => `${t.beneficiaryName ?? ''} · ${t.beneficiaryBank ?? ''} ••${t.beneficiaryAccountLast4 ?? ''} · ${t.payoutMode ?? ''}${t.walletSource === 'COMMISSION' ? ' · from commission wallet' : ''}`} />
       </Box>
 
@@ -211,6 +255,8 @@ export function WithdrawPage() {
         onConfirm={async () => { await api.del(`/beneficiaries/${removing!.id}`); if (selected === removing!.id) setSelected(null); setRemoving(null); accounts.reload() }}>
         {removing ? `${removing.bankName} ${removing.accountMasked} will be removed from your list. Past withdrawals stay in your history.` : ''}
       </ConfirmDialog>
+
+      <AccountDetailsDialog account={viewing} onClose={() => setViewing(null)} />
 
       {result && (
         <StatusDialog open outcome={result.status === 'SUCCESS' ? 'SUCCESS' : result.status === 'PENDING' ? 'PENDING' : 'FAILED'}

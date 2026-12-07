@@ -137,6 +137,13 @@ public class ReportService {
                 kpis.add(new Kpi("Funds added today", volume(addedToday), "money", addedToday.size() + " attempts · " + count(addedToday, TxnStatus.SUCCESS) + " successful", null));
                 List<FinancialTransaction> withdrawnToday = ofType(todayTx, TxnType.PAYOUT);
                 kpis.add(new Kpi("Withdrawals today", volume(withdrawnToday), "money", withdrawnToday.size() + " transfers · " + count(withdrawnToday, TxnStatus.SUCCESS) + " successful", null));
+                long pending = count(todayTx, TxnStatus.PENDING);
+                kpis.add(new Kpi("Pending today", BigDecimal.valueOf(pending), "count", pending == 0 ? "None awaiting confirmation" : "Awaiting biller or bank confirmation", null));
+                // Failed bill payments and withdrawals return the amount and charge to the wallet; that is the refund.
+                BigDecimal refundToday = todayTx.stream()
+                        .filter(t -> t.getStatus() == TxnStatus.FAILED && (t.getType() == TxnType.BILL_PAYMENT || t.getType() == TxnType.PAYOUT))
+                        .map(t -> t.getAmount().add(t.getFee())).reduce(BigDecimal.ZERO, BigDecimal::add);
+                kpis.add(new Kpi("Refunds today", refundToday, "money", "Failed payments returned to your wallet", null));
                 kpis.add(new Kpi("Failed today", BigDecimal.valueOf(failed), "count", failed == 0 ? "None" : "No money was lost", failed > 0 ? "danger" : null));
                 breakdownTitle = "This month by service";
                 breakdown.add(new BreakdownRow("Bill payments", volume(ofType(month, TxnType.BILL_PAYMENT)), "money"));
@@ -191,19 +198,19 @@ public class ReportService {
         String needle = q == null ? "" : q.trim().toLowerCase();
         return switch (type) {
             case "wallet-load" -> txnReport(actor, scope, begin, end, needle, byId, "wallet-load", "Wallet load report",
-                    "Every wallet load request and how it was settled.", t -> t.getType() == TxnType.WALLET_LOAD);
+                    "Every wallet load and how it was settled.", t -> t.getType() == TxnType.WALLET_LOAD, true);
             case "wallet-transfer" -> txnReport(actor, scope, begin, end, needle, byId, "wallet-transfer", "Wallet transfer report",
-                    "Transfers between wallets in your network.", t -> t.getType() == TxnType.WALLET_TRANSFER);
+                    "Transfers between wallets in your network.", t -> t.getType() == TxnType.WALLET_TRANSFER, false);
             case "transactions" -> txnReport(actor, scope, begin, end, needle, byId, "transactions", "Transaction report",
-                    "All transaction types with status and amounts.", t -> true);
+                    "All transaction types with status and amounts.", t -> true, false);
             case "bill-payment" -> txnReport(actor, scope, begin, end, needle, byId, "bill-payment", "Bill payment report",
-                    "Credit card bill payments with biller, card, amount, charge and status.", t -> t.getType() == TxnType.BILL_PAYMENT);
+                    "Credit card bill payments with amount, charge, opening and closing wallet balance, and status.", t -> t.getType() == TxnType.BILL_PAYMENT, true);
             case "add-funds" -> txnReport(actor, scope, begin, end, needle, byId, "add-funds", "Add funds report",
-                    "Gateway top-ups to the main wallet with category, card or UPI, charge and status.", t -> t.getType() == TxnType.ADD_FUNDS);
+                    "Gateway top-ups to the main wallet with charge, opening and closing wallet balance, and status.", t -> t.getType() == TxnType.ADD_FUNDS, true);
             case "payout" -> txnReport(actor, scope, begin, end, needle, byId, "payout", "Withdrawal report",
-                    "Withdrawals to saved bank accounts with status and bank reference.", t -> t.getType() == TxnType.PAYOUT);
+                    "Withdrawals to saved bank accounts with opening and closing wallet balance, status and bank reference.", t -> t.getType() == TxnType.PAYOUT, true);
             case "failed" -> txnReport(actor, scope, begin, end, needle, byId, "failed", "Failed transaction report",
-                    "Failed transactions and why they failed.", t -> t.getStatus() == TxnStatus.FAILED);
+                    "Failed transactions and why they failed.", t -> t.getStatus() == TxnStatus.FAILED, false);
             case "commission" -> commissionReport(actor, begin, end, byId);
             case "retailer" -> userReport(actor, scope, byId, AccountRole.RETAILER, begin, end, needle);
             case "distributor" -> userReport(actor, scope, byId, AccountRole.DISTRIBUTOR, begin, end, needle);
@@ -217,7 +224,7 @@ public class ReportService {
     }
 
     private Report txnReport(AgentAccount actor, Set<Long> scope, LocalDate begin, LocalDate end, String needle, Map<Long, AgentAccount> byId,
-                             String type, String title, String description, Predicate<FinancialTransaction> filter) {
+                             String type, String title, String description, Predicate<FinancialTransaction> filter, boolean withBalances) {
         List<FinancialTransaction> list = inScope(actor, scope, start(begin), start(end.plusDays(1))).stream()
                 .filter(t -> t.getType() != TxnType.COMMISSION || "transactions".equals(type))
                 .filter(filter)
@@ -225,6 +232,8 @@ public class ReportService {
                         || code(byId, t.getInitiatorAccountId()).toLowerCase().contains(needle))
                 .sorted(Comparator.comparing(FinancialTransaction::getId).reversed())
                 .toList();
+        // Opening/closing wallet balance per row, for single-wallet service transactions (all entries hit the one wallet).
+        Map<Long, LedgerEntry[]> bounds = withBalances ? balanceBounds(list) : Map.of();
         List<Map<String, Object>> rows = list.stream().limit(2000).map(t -> {
             TransactionView v = TransactionView.of(t, byId);
             Map<String, Object> row = new LinkedHashMap<>();
@@ -235,6 +244,11 @@ public class ReportService {
             row.put("to", v.toCode());
             row.put("amount", v.amount());
             row.put("charge", v.fee());
+            if (withBalances) {
+                LedgerEntry[] b = bounds.get(v.id());
+                row.put("opening", b != null ? b[0].getBalanceBefore() : null);
+                row.put("closing", b != null ? b[1].getBalanceAfter() : null);
+            }
             row.put("status", v.status());
             row.put("note", v.failureReason() != null ? v.failureReason() : v.remarks());
             row.put("_id", v.id());
@@ -246,9 +260,29 @@ public class ReportService {
                 new Kpi("Total amount", list.stream().map(FinancialTransaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add), "money", null, null),
                 new Kpi("Successful", BigDecimal.valueOf(ok), "count", list.isEmpty() ? null : pct(ok, list.size()) + "%", null),
                 new Kpi("Pending", BigDecimal.valueOf(count(list, TxnStatus.PENDING)), "count", null, null));
-        return new Report(type, title, description, summary, List.of(new Column("reference", "Reference", false), new Column("date", "Date", false),
+        List<Column> columns = new ArrayList<>(List.of(new Column("reference", "Reference", false), new Column("date", "Date", false),
                 new Column("type", "Type", false), new Column("from", "From", false), new Column("to", "To", false),
-                new Column("amount", "Amount (₹)", true), new Column("charge", "Charge (₹)", true), new Column("status", "Status", false), new Column("note", "Note", false)), rows);
+                new Column("amount", "Amount (₹)", true), new Column("charge", "Charge (₹)", true)));
+        if (withBalances) {
+            columns.add(new Column("opening", "Opening balance (₹)", true));
+            columns.add(new Column("closing", "Closing balance (₹)", true));
+        }
+        columns.add(new Column("status", "Status", false));
+        columns.add(new Column("note", "Note", false));
+        return new Report(type, title, description, summary, columns, rows);
+    }
+
+    /** First/last ledger entry per transaction (oldest first), so a report row can show its opening and closing balance. */
+    private Map<Long, LedgerEntry[]> balanceBounds(List<FinancialTransaction> list) {
+        List<Long> ids = list.stream().map(FinancialTransaction::getId).limit(2000).toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, LedgerEntry[]> out = new HashMap<>();
+        ledger.findByTransactionIdInOrderByIdAsc(ids).stream()
+                .collect(Collectors.groupingBy(LedgerEntry::getTransactionId))
+                .forEach((txnId, entries) -> out.put(txnId, new LedgerEntry[]{entries.get(0), entries.get(entries.size() - 1)}));
+        return out;
     }
 
     private Report commissionReport(AgentAccount actor, LocalDate begin, LocalDate end, Map<Long, AgentAccount> byId) {

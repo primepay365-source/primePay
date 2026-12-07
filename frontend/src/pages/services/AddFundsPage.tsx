@@ -4,6 +4,7 @@ import { Link as RouterLink } from 'react-router-dom'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Section } from '../../components/common/Section'
 import { ReviewRow, StatusDialog } from '../../components/common/StatusDialog'
+import { useAuth } from '../../hooks/useAuth'
 import { errorMessage, useApiData } from '../../hooks/useApiData'
 import { api } from '../../services/api'
 import { colors } from '../../theme/tokens'
@@ -21,6 +22,9 @@ type InstantResult = { transactionId: number; referenceNo: string; amount: numbe
  * the chain exactly as a real top-up; the rest is credited. For testing only — no real money moves.
  */
 export function AddFundsPage() {
+  const { user } = useAuth()
+  // Retailers earn no commission, so they don't see the upline commission split — only their charges and credit.
+  const isRetailer = user?.role === 'RETAILER'
   const wallet = useApiData(() => api.get<WalletSummary>('/wallets/me'), [])
   const limits = useApiData(() => api.get<LimitStatus[]>('/wallets/me/limits'), [])
   const categories = useApiData(() => api.get<GatewayCategory[]>('/add-funds/categories'), [])
@@ -102,11 +106,13 @@ export function AddFundsPage() {
               {amount > 0 && (
                 <Box>
                   <ReviewRow label="You add" value={money(amount)} />
-                  {preview.data?.lines.map((l) => (
+                  {/* Retailers see only the total charge; the per-level commission split is for upline accounts. */}
+                  {!isRetailer && preview.data?.lines.map((l) => (
                     <ReviewRow key={l.levelRole} label={`${l.label}${l.accountCode ? ' · ' + l.accountCode : ''} (${l.percent}%)`} value={`− ${money(l.amount)}`} />
                   ))}
+                  {isRetailer && preview.data && preview.data.totalCharges > 0 && <ReviewRow label="Charges" value={`− ${money(preview.data.totalCharges)}`} />}
                   {preview.data && <ReviewRow label="Credited to your main wallet" value={money(preview.data.credited)} strong />}
-                  {preview.data && preview.data.lines.length > 1 && (
+                  {!isRetailer && preview.data && preview.data.lines.length > 1 && (
                     <Typography variant="caption" color="text.secondary">
                       Commission goes up the chain only: each level above you keeps its margin. Nothing goes to accounts below you.
                     </Typography>
@@ -128,7 +134,7 @@ export function AddFundsPage() {
       </Box>
 
       <Box sx={{ mt: 2 }}>
-        <RecentList title="Add funds history" rows={history.data?.items ?? null} empty="No top-ups yet."
+        <RecentList title="Add funds history" allHref="/transactions?type=ADD_FUNDS" rows={history.data?.items ?? null} empty="No top-ups yet."
           describe={(t) => `${t.gatewayCategory ?? ''} · ${t.fromCode ?? ''}`} />
       </Box>
 

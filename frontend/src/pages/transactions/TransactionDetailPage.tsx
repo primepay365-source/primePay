@@ -31,6 +31,8 @@ export function TransactionDetailPage() {
   if (!detail.data) return <LoadingCard />
   const { transaction: t, history, ledger, commission, related } = detail.data
   const isAdmin = user?.role === 'ADMIN'
+  // Retailers earn no commission and shouldn't see the upline split on their own receipts.
+  const isRetailer = user?.role === 'RETAILER'
   const canReverse = isAdmin && t.status === 'SUCCESS' && ['WALLET_TRANSFER', 'PAYOUT', 'WALLET_LOAD'].includes(t.type)
   const pendingLoad = isAdmin && t.type === 'WALLET_LOAD' && t.status === 'PENDING'
 
@@ -109,7 +111,7 @@ export function TransactionDetailPage() {
               </Box>
             )}
           </Section>
-          {commission.length > 0 && (
+          {!isRetailer && commission.length > 0 && (
             <Section title="Commission split">
               {commission.map((c, i) => (
                 <Box key={i} sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>

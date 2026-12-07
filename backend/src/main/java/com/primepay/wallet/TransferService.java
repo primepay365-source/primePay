@@ -50,7 +50,10 @@ public class TransferService {
         this.notifications = notifications;
         this.audit = audit;
     }
-    /** A load request is PENDING until a Platform Admin matches the bank payment and approves it. */
+    /**
+     * Self-service wallet top-up: the funds are credited to the requester's wallet immediately. There is no
+     * Platform Admin approval step — the admin never funds a user's wallet, so a load needs no one else to act.
+     */
     @Transactional
     public FinancialTransaction requestLoad(AgentAccount requester, BigDecimal rawAmount, String mode, String utr, String idempotencyKey) {
         BigDecimal amount = Money.of(rawAmount);
@@ -71,8 +74,12 @@ public class TransferService {
         txn.setPayoutMode(mode);
         txn.setExternalRef(utr);
         txn.setRemarks(mode + " · UTR " + utr);
-        recorder.move(txn, TxnStatus.PENDING, "Waiting for admin to match the bank payment", requester.getId());
-        audit.record(requester, "WALLET_LOAD_REQUEST", "TRANSACTION", txn.getReferenceNo(), "amount=" + amount.toPlainString() + " wallet=" + wallet.getWalletCode());
+        // Credit the wallet straight away: no admin approval step.
+        ledger.credit(wallet, txn, amount, "LOAD", "Wallet load " + txn.getRemarks());
+        recorder.move(txn, TxnStatus.SUCCESS, "Wallet loaded", requester.getId());
+        notifications.notify(requester.getId(), NotificationService.MONEY, "Wallet credited",
+                Money.format(amount) + " was added to your wallet (" + txn.getReferenceNo() + ").", "/wallet");
+        audit.record(requester, "WALLET_LOAD", "TRANSACTION", txn.getReferenceNo(), "amount=" + amount.toPlainString() + " wallet=" + wallet.getWalletCode());
         return txn;
     }
 
