@@ -10,7 +10,9 @@ import com.primepay.common.error.ErrorCode;
 import com.primepay.ledger.LedgerService;
 import com.primepay.notification.NotificationService;
 import com.primepay.transaction.FinancialTransaction;
+import com.primepay.transaction.FinancialTransactionRepository;
 import com.primepay.transaction.TransactionRecorder;
+import com.primepay.transaction.TransactionView;
 import com.primepay.transaction.TxnStatus;
 import com.primepay.transaction.TxnType;
 import com.primepay.user.AccountRole;
@@ -47,6 +49,7 @@ public class AddFundsService {
     private final PaymentSessionRepository sessions;
     private final PaymentGateway gateway;
     private final AgentAccountRepository accounts;
+    private final FinancialTransactionRepository transactions;
     private final WalletService walletService;
     private final LedgerService ledger;
     private final TransactionRecorder recorder;
@@ -60,7 +63,8 @@ public class AddFundsService {
     private final SecureRandom random = new SecureRandom();
 
     public AddFundsService(GatewayCategoryRepository categories, PaymentSessionRepository sessions, PaymentGateway gateway,
-                           AgentAccountRepository accounts, WalletService walletService, LedgerService ledger, TransactionRecorder recorder,
+                           AgentAccountRepository accounts, FinancialTransactionRepository transactions, WalletService walletService,
+                           LedgerService ledger, TransactionRecorder recorder,
                            LimitService limits, ServiceDefinitionRepository services, PasswordEncoder encoder,
                            NotificationService notifications, AuditService audit, CommissionEngine commission,
                            @Value("${app.onboarding.otp.dev-mode:false}") boolean devOtp) {
@@ -68,6 +72,7 @@ public class AddFundsService {
         this.sessions = sessions;
         this.gateway = gateway;
         this.accounts = accounts;
+        this.transactions = transactions;
         this.walletService = walletService;
         this.ledger = ledger;
         this.recorder = recorder;
@@ -182,7 +187,86 @@ public class AddFundsService {
 
     @Transactional(readOnly = true)
     public List<CategoryView> categories(boolean includeDisabled) {
-        return categories.findAllByOrderByIdAsc().stream().filter(c -> includeDisabled || c.isEnabled()).map(AddFundsService::view).toList();
+        // "QR" is a pay-in channel used only by the QR screen, not an Add funds category.
+        return categories.findAllByOrderByIdAsc().stream().filter(c -> !"QR".equals(c.getCode()))
+                .filter(c -> includeDisabled || c.isEnabled()).map(AddFundsService::view).toList();
+    }
+
+    // ------------------------------------------------------------------ QR collection (pay-in)
+
+    public record QrInfo(String qrId, BigDecimal chargePercent, BigDecimal minAmount, BigDecimal maxAmount, boolean enabled) {
+    }
+
+    /** The agent's QR details and the current QR charge/limits, for the Collect-by-QR screen. */
+    @Transactional(readOnly = true)
+    public QrInfo qrInfo(AgentAccount actor) {
+        AgentAccount me = requireRetailer(actor);
+        GatewayCategory qr = categories.findByCode("QR")
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "QR collection is not configured."));
+        return new QrInfo(me.getAccountCode(), qr.getChargePercent(), qr.getMinAmount(), qr.getMaxAmount(), qr.isEnabled());
+    }
+
+    /**
+     * Record a QR collection: a customer paid the agent by scanning its QR. Simulated — the net (amount minus the
+     * QR charge and upline margins) is credited straight to the main wallet, with commission up the chain, exactly
+     * like a card pay-in. No real payment is captured.
+     */
+    @Transactional
+    public InstantResult qrCollect(AgentAccount actor, BigDecimal rawAmount, String customerName, String mobile, String utr) {
+        AgentAccount retailer = requireRetailer(actor);
+        Wallet wallet = walletService.lockOne(walletService.getOrCreate(retailer));
+        GatewayCategory category = categories.findByCode("QR").filter(GatewayCategory::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "QR collection is not available."));
+        BigDecimal amount = Money.of(rawAmount);
+        if (amount.signum() <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Enter an amount greater than zero.");
+        }
+        if (amount.compareTo(category.getMinAmount()) < 0 || amount.compareTo(category.getMaxAmount()) > 0) {
+            throw new BusinessException(ErrorCode.LIMIT_EXCEEDED, "QR collection allows " + Money.format(category.getMinAmount())
+                    + " to " + Money.format(category.getMaxAmount()) + " per collection.");
+        }
+        if (customerName == null || customerName.trim().length() < 2) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Enter the customer's name.");
+        }
+        limits.check(retailer, ServiceDefinition.ADD_FUNDS, amount);
+        Breakdown split = breakdown(retailer, category, amount);
+        String ref = "QR" + UUID.randomUUID().toString().replace("-", "").substring(0, 18).toUpperCase();
+        FinancialTransaction txn = recorder.create(TxnType.ADD_FUNDS, ServiceDefinition.ADD_FUNDS, retailer.getId(), amount, split.totalCharges(),
+                "QRC-" + ref, TransactionRecorder.hash("QRC", ref), "QR collection " + ref);
+        txn.setTargetAccountId(retailer.getId());
+        txn.setPayoutMode("QR");
+        txn.setGatewayCategory("QR");
+        txn.setCustomerName(customerName.trim());
+        if (mobile != null && !mobile.isBlank()) {
+            txn.setCustomerMobileMasked(maskMobile(mobile));
+        }
+        if (utr != null && !utr.isBlank()) {
+            txn.setExternalRef(utr.trim());
+        }
+        txn.setRemarks("QR collection from " + customerName.trim() + " · net " + split.credited().toPlainString());
+        ledger.credit(wallet, txn, split.credited(), "QR_COLLECTION", "QR collection, after "
+                + Money.format(split.totalCharges()) + " charge and upline margins");
+        recorder.move(txn, TxnStatus.SUCCESS, "QR collection (simulated)", retailer.getId());
+        commission.distribute(txn, retailer, true);
+        audit.record(retailer, "QR_COLLECT", "TRANSACTION", txn.getReferenceNo(),
+                "amount=" + amount + " charge=" + split.totalCharges() + " net=" + split.credited());
+        notifications.notify(retailer.getId(), NotificationService.MONEY, "QR collection received",
+                Money.format(split.credited()) + " from " + customerName.trim() + " was added to your main wallet. Ref " + txn.getReferenceNo() + ".",
+                "/transactions/" + txn.getId());
+        return new InstantResult(txn.getId(), txn.getReferenceNo(), amount, split);
+    }
+
+    /** The agent's recent QR collections. */
+    @Transactional(readOnly = true)
+    public List<TransactionView> qrHistory(AgentAccount actor) {
+        AgentAccount me = requireRetailer(actor);
+        return transactions.findTop100ByInitiatorAccountIdAndGatewayCategoryOrderByIdDesc(me.getId(), "QR").stream()
+                .map(t -> TransactionView.of(t, accounts)).toList();
+    }
+
+    private static String maskMobile(String mobile) {
+        String digits = mobile.replaceAll("\\D", "");
+        return digits.length() < 4 ? "••••" : "••••••" + digits.substring(digits.length() - 4);
     }
 
     @Transactional

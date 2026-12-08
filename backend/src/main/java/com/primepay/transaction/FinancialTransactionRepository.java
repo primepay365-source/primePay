@@ -14,6 +14,9 @@ public interface FinancialTransactionRepository extends JpaRepository<FinancialT
 
     Optional<FinancialTransaction> findByInitiatorAccountIdAndIdempotencyKey(Long initiatorAccountId, String idempotencyKey);
 
+    /** An account's pay-ins for one gateway category (e.g. QR collections), newest first. */
+    List<FinancialTransaction> findTop100ByInitiatorAccountIdAndGatewayCategoryOrderByIdDesc(Long initiatorAccountId, String gatewayCategory);
+
     List<FinancialTransaction> findByOriginalTxnId(Long originalTxnId);
 
     List<FinancialTransaction> findByStatus(TxnStatus status);

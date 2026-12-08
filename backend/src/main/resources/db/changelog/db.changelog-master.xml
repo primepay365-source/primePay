@@ -231,4 +231,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 028: scripts/028-qr-collection-category.sql (QR pay-in charge category) -->
+    <changeSet id="028" author="primepay">
+        <sqlFile path="scripts/028-qr-collection-category.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/028-qr-collection-category-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

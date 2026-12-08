@@ -19,6 +19,7 @@ import { NotificationsPage } from '../../pages/settings/NotificationsPage'
 import { ReconciliationPage } from '../../pages/settings/ReconciliationPage'
 import { AddFundsPage } from '../../pages/services/AddFundsPage'
 import { BillPaymentPage } from '../../pages/services/BillPaymentPage'
+import { QrPage } from '../../pages/services/QrPage'
 import { WithdrawPage } from '../../pages/services/WithdrawPage'
 import { TransactionDetailPage } from '../../pages/transactions/TransactionDetailPage'
 import { TransactionsPage } from '../../pages/transactions/TransactionsPage'
@@ -47,6 +48,7 @@ export function AppRoutes() {
         <Route path="/wallet" element={only('wallet', <WalletPage />)} />
         <Route path="/wallet/transfer" element={<Navigate to="/add-funds" replace />} />
         <Route path="/bills" element={only('bills', <BillPaymentPage />)} />
+        <Route path="/qr" element={only('qr', <QrPage />)} />
         <Route path="/add-funds" element={only('addFunds', <AddFundsPage />)} />
         <Route path="/withdraw" element={only('withdraw', <WithdrawPage />)} />
         <Route path="/payout" element={<Navigate to="/withdraw" replace />} />
