@@ -15,6 +15,7 @@ import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined'
 import PercentOutlined from '@mui/icons-material/PercentOutlined'
 import PersonAddAltOutlined from '@mui/icons-material/PersonAddAltOutlined'
 import QrCode2Outlined from '@mui/icons-material/QrCode2Outlined'
+import PointOfSaleOutlined from '@mui/icons-material/PointOfSaleOutlined'
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
 import SpeedOutlined from '@mui/icons-material/SpeedOutlined'
 import TuneOutlined from '@mui/icons-material/TuneOutlined'
@@ -44,6 +45,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'onboarding', label: 'Add user', path: '/distributors/onboard', icon: PersonAddAltOutlined, roles: NETWORK },
   { key: 'bills', label: 'Bill payments', path: '/bills', icon: CreditCardOutlined, roles: BUSINESS },
   { key: 'qr', label: 'Collect by QR', path: '/qr', icon: QrCode2Outlined, roles: BUSINESS },
+  { key: 'pos', label: 'POS collection', path: '/pos', icon: PointOfSaleOutlined, roles: BUSINESS },
   { key: 'addFunds', label: 'Add funds', path: '/add-funds', icon: AddCardOutlined, roles: BUSINESS },
   { key: 'withdraw', label: 'Withdraw funds', path: '/withdraw', icon: PaymentsOutlined, roles: BUSINESS },
   { key: 'wallet', label: 'Main wallet', path: '/wallet', icon: AccountBalanceWalletOutlined, roles: BUSINESS },

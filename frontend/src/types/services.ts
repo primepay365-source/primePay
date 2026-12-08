@@ -4,7 +4,7 @@ export interface Biller { id: number; category: string; code: string; name: stri
 
 export interface BillCategory { code: string; name: string }
 
-export interface QrInfo { qrId: string; chargePercent: number; minAmount: number; maxAmount: number; enabled: boolean }
+export interface ChannelInfo { terminalId: string; chargePercent: number; minAmount: number; maxAmount: number; enabled: boolean }
 
 export interface FetchedBill {
   fetchRef: string

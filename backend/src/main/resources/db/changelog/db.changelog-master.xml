@@ -239,4 +239,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 029: scripts/029-pos-collection-category.sql (POS pay-in charge category) -->
+    <changeSet id="029" author="primepay">
+        <sqlFile path="scripts/029-pos-collection-category.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/029-pos-collection-category-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

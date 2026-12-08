@@ -187,42 +187,43 @@ public class AddFundsService {
 
     @Transactional(readOnly = true)
     public List<CategoryView> categories(boolean includeDisabled) {
-        // "QR" is a pay-in channel used only by the QR screen, not an Add funds category.
-        return categories.findAllByOrderByIdAsc().stream().filter(c -> !"QR".equals(c.getCode()))
+        // QR and POS are collection channels with their own screens, not Add funds categories.
+        return categories.findAllByOrderByIdAsc().stream().filter(c -> !"QR".equals(c.getCode()) && !"POS".equals(c.getCode()))
                 .filter(c -> includeDisabled || c.isEnabled()).map(AddFundsService::view).toList();
     }
 
-    // ------------------------------------------------------------------ QR collection (pay-in)
+    // -------------------------------------------- Pay-in collection channels (QR, POS): simulated, net credited
 
-    public record QrInfo(String qrId, BigDecimal chargePercent, BigDecimal minAmount, BigDecimal maxAmount, boolean enabled) {
+    public record ChannelInfo(String terminalId, BigDecimal chargePercent, BigDecimal minAmount, BigDecimal maxAmount, boolean enabled) {
     }
 
-    /** The agent's QR details and the current QR charge/limits, for the Collect-by-QR screen. */
+    /** The agent's channel terminal id and the current charge/limits, for a collection screen (QR, POS). */
     @Transactional(readOnly = true)
-    public QrInfo qrInfo(AgentAccount actor) {
+    public ChannelInfo channelInfo(AgentAccount actor, String channelCode) {
         AgentAccount me = requireRetailer(actor);
-        GatewayCategory qr = categories.findByCode("QR")
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "QR collection is not configured."));
-        return new QrInfo(me.getAccountCode(), qr.getChargePercent(), qr.getMinAmount(), qr.getMaxAmount(), qr.isEnabled());
+        GatewayCategory c = categories.findByCode(channelCode)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "This collection channel is not configured."));
+        return new ChannelInfo(me.getAccountCode(), c.getChargePercent(), c.getMinAmount(), c.getMaxAmount(), c.isEnabled());
     }
 
     /**
-     * Record a QR collection: a customer paid the agent by scanning its QR. Simulated — the net (amount minus the
-     * QR charge and upline margins) is credited straight to the main wallet, with commission up the chain, exactly
-     * like a card pay-in. No real payment is captured.
+     * Record a simulated pay-in collection (QR scan or POS card swipe): the net (amount minus the channel charge and
+     * upline margins) is credited straight to the main wallet, with commission up the chain, exactly like a card
+     * pay-in. No real payment is captured. cardNetwork/cardLast4 are for POS; null for QR.
      */
     @Transactional
-    public InstantResult qrCollect(AgentAccount actor, BigDecimal rawAmount, String customerName, String mobile, String utr) {
+    public InstantResult collect(AgentAccount actor, String channelCode, BigDecimal rawAmount, String customerName,
+                                 String mobile, String cardNetwork, String cardLast4, String utr) {
         AgentAccount retailer = requireRetailer(actor);
         Wallet wallet = walletService.lockOne(walletService.getOrCreate(retailer));
-        GatewayCategory category = categories.findByCode("QR").filter(GatewayCategory::isEnabled)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "QR collection is not available."));
+        GatewayCategory category = categories.findByCode(channelCode).filter(GatewayCategory::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "This collection channel is not available."));
         BigDecimal amount = Money.of(rawAmount);
         if (amount.signum() <= 0) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Enter an amount greater than zero.");
         }
         if (amount.compareTo(category.getMinAmount()) < 0 || amount.compareTo(category.getMaxAmount()) > 0) {
-            throw new BusinessException(ErrorCode.LIMIT_EXCEEDED, "QR collection allows " + Money.format(category.getMinAmount())
+            throw new BusinessException(ErrorCode.LIMIT_EXCEEDED, category.getName() + " allows " + Money.format(category.getMinAmount())
                     + " to " + Money.format(category.getMaxAmount()) + " per collection.");
         }
         if (customerName == null || customerName.trim().length() < 2) {
@@ -230,37 +231,43 @@ public class AddFundsService {
         }
         limits.check(retailer, ServiceDefinition.ADD_FUNDS, amount);
         Breakdown split = breakdown(retailer, category, amount);
-        String ref = "QR" + UUID.randomUUID().toString().replace("-", "").substring(0, 18).toUpperCase();
+        String ref = channelCode + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
         FinancialTransaction txn = recorder.create(TxnType.ADD_FUNDS, ServiceDefinition.ADD_FUNDS, retailer.getId(), amount, split.totalCharges(),
-                "QRC-" + ref, TransactionRecorder.hash("QRC", ref), "QR collection " + ref);
+                channelCode + "-" + ref, TransactionRecorder.hash(channelCode, ref), category.getName() + " " + ref);
         txn.setTargetAccountId(retailer.getId());
-        txn.setPayoutMode("QR");
-        txn.setGatewayCategory("QR");
+        txn.setPayoutMode(channelCode);
+        txn.setGatewayCategory(channelCode);
         txn.setCustomerName(customerName.trim());
         if (mobile != null && !mobile.isBlank()) {
             txn.setCustomerMobileMasked(maskMobile(mobile));
         }
+        if (cardNetwork != null && !cardNetwork.isBlank()) {
+            txn.setCardNetwork(cardNetwork);
+        }
+        if (cardLast4 != null && !cardLast4.isBlank()) {
+            txn.setCardLast4(cardLast4);
+        }
         if (utr != null && !utr.isBlank()) {
             txn.setExternalRef(utr.trim());
         }
-        txn.setRemarks("QR collection from " + customerName.trim() + " · net " + split.credited().toPlainString());
-        ledger.credit(wallet, txn, split.credited(), "QR_COLLECTION", "QR collection, after "
+        txn.setRemarks(category.getName() + " from " + customerName.trim() + " · net " + split.credited().toPlainString());
+        ledger.credit(wallet, txn, split.credited(), channelCode + "_COLLECTION", category.getName() + ", after "
                 + Money.format(split.totalCharges()) + " charge and upline margins");
-        recorder.move(txn, TxnStatus.SUCCESS, "QR collection (simulated)", retailer.getId());
+        recorder.move(txn, TxnStatus.SUCCESS, category.getName() + " (simulated)", retailer.getId());
         commission.distribute(txn, retailer, true);
-        audit.record(retailer, "QR_COLLECT", "TRANSACTION", txn.getReferenceNo(),
+        audit.record(retailer, channelCode + "_COLLECT", "TRANSACTION", txn.getReferenceNo(),
                 "amount=" + amount + " charge=" + split.totalCharges() + " net=" + split.credited());
-        notifications.notify(retailer.getId(), NotificationService.MONEY, "QR collection received",
+        notifications.notify(retailer.getId(), NotificationService.MONEY, category.getName() + " received",
                 Money.format(split.credited()) + " from " + customerName.trim() + " was added to your main wallet. Ref " + txn.getReferenceNo() + ".",
                 "/transactions/" + txn.getId());
         return new InstantResult(txn.getId(), txn.getReferenceNo(), amount, split);
     }
 
-    /** The agent's recent QR collections. */
+    /** The agent's recent collections for a channel (QR or POS). */
     @Transactional(readOnly = true)
-    public List<TransactionView> qrHistory(AgentAccount actor) {
+    public List<TransactionView> channelHistory(AgentAccount actor, String channelCode) {
         AgentAccount me = requireRetailer(actor);
-        return transactions.findTop100ByInitiatorAccountIdAndGatewayCategoryOrderByIdDesc(me.getId(), "QR").stream()
+        return transactions.findTop100ByInitiatorAccountIdAndGatewayCategoryOrderByIdDesc(me.getId(), channelCode).stream()
                 .map(t -> TransactionView.of(t, accounts)).toList();
     }
 

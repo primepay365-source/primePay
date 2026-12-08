@@ -9,7 +9,7 @@ import { errorMessage, useApiData } from '../../hooks/useApiData'
 import { api } from '../../services/api'
 import { colors } from '../../theme/tokens'
 import type { Transaction, WalletSummary } from '../../types/domain'
-import type { AddFundsBreakdown, QrInfo } from '../../types/services'
+import type { AddFundsBreakdown, ChannelInfo } from '../../types/services'
 import { money } from '../../utils/format'
 import { MainWalletPanel, RecentList } from './ServiceParts'
 
@@ -21,7 +21,7 @@ type CollectResult = { transactionId: number; referenceNo: string; amount: numbe
  */
 export function QrPage() {
   const wallet = useApiData(() => api.get<WalletSummary>('/wallets/me'), [])
-  const info = useApiData(() => api.get<QrInfo>('/qr'), [])
+  const info = useApiData(() => api.get<ChannelInfo>('/qr'), [])
   const history = useApiData(() => api.get<Transaction[]>('/qr/history'), [])
 
   const [amountText, setAmountText] = useState('')
@@ -75,7 +75,7 @@ export function QrPage() {
             <Box sx={{ width: 180, height: 180, borderRadius: 3, border: `2px dashed ${colors.border}`, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: colors.canvas }}>
               <QrCode2Outlined sx={{ fontSize: 120, color: colors.indigo600 }} aria-label="QR code placeholder" />
             </Box>
-            <Typography sx={{ fontWeight: 700, fontFamily: 'ui-monospace, monospace' }}>{i?.qrId ?? '—'}</Typography>
+            <Typography sx={{ fontWeight: 700, fontFamily: 'ui-monospace, monospace' }}>{i?.terminalId ?? '—'}</Typography>
             <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
               Simulated QR — scanning isn't required. Record the collection on the right.
             </Typography>

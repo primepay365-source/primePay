@@ -37,8 +37,8 @@ public class QrController {
 
     @Operation(summary = "The agent's QR id and the current QR charge/limits")
     @GetMapping
-    public ApiResponse<AddFundsService.QrInfo> info() {
-        return ApiResponse.ok(service.qrInfo(currentActor.require()));
+    public ApiResponse<AddFundsService.ChannelInfo> info() {
+        return ApiResponse.ok(service.channelInfo(currentActor.require(), "QR"));
     }
 
     public record CollectBody(@NotNull @DecimalMin("1.00") @Digits(integer = 17, fraction = 2) BigDecimal amount,
@@ -51,12 +51,12 @@ public class QrController {
     @PostMapping("/collect")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<AddFundsService.InstantResult> collect(@Valid @RequestBody CollectBody body) {
-        return ApiResponse.ok(service.qrCollect(currentActor.require(), body.amount(), body.customerName(), body.mobile(), body.utr()));
+        return ApiResponse.ok(service.collect(currentActor.require(), "QR", body.amount(), body.customerName(), body.mobile(), null, null, body.utr()));
     }
 
     @Operation(summary = "The agent's recent QR collections")
     @GetMapping("/history")
     public ApiResponse<List<TransactionView>> history() {
-        return ApiResponse.ok(service.qrHistory(currentActor.require()));
+        return ApiResponse.ok(service.channelHistory(currentActor.require(), "QR"));
     }
 }
