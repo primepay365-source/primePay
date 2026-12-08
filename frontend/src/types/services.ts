@@ -1,13 +1,16 @@
 /** Retailer services: bill payment, add funds (payment gateway) and withdraw funds (saved bank accounts). */
 
-export interface Biller { id: number; category: string; code: string; name: string; enabled: boolean }
+export interface Biller { id: number; category: string; code: string; name: string; enabled: boolean; customerFieldLabel?: string | null; customerFieldHint?: string | null; feeAmount?: number | null }
+
+export interface BillCategory { code: string; name: string }
 
 export interface FetchedBill {
   fetchRef: string
   billerId: number
   billerName: string
-  cardLast4: string
-  mobileMasked: string
+  cardLast4: string | null
+  mobileMasked: string | null
+  consumerNumber: string | null
   customerName: string
   totalDue: number
   minimumDue: number

@@ -34,10 +34,15 @@ public class BillFetch {
     @Column(name = "biller_id", nullable = false)
     private Long billerId;
 
-    @Column(name = "card_last4", nullable = false, length = 4)
+    /** The consumer identifier entered (electricity service no, subscriber id, …). Null for the credit-card flow. */
+    @Column(name = "consumer_number", length = 40)
+    private String consumerNumber;
+
+    /** Credit-card flow only (null for other categories). */
+    @Column(name = "card_last4", length = 4)
     private String cardLast4;
 
-    @Column(name = "mobile_masked", nullable = false, length = 20)
+    @Column(name = "mobile_masked", length = 20)
     private String mobileMasked;
 
     @Column(name = "customer_name", nullable = false, length = 160)
@@ -46,7 +51,7 @@ public class BillFetch {
     @Column(name = "total_due", nullable = false, precision = 19, scale = 2)
     private BigDecimal totalDue;
 
-    @Column(name = "minimum_due", nullable = false, precision = 19, scale = 2)
+    @Column(name = "minimum_due", precision = 19, scale = 2)
     private BigDecimal minimumDue;
 
     @JdbcTypeCode(SqlTypes.TIMESTAMP)
@@ -72,6 +77,22 @@ public class BillFetch {
         this.customerName = customerName;
         this.totalDue = totalDue;
         this.minimumDue = minimumDue;
+        this.dueDate = dueDate;
+        this.providerRef = providerRef;
+        this.createdAt = OffsetDateTime.now();
+        this.expiresAt = expiresAt;
+    }
+
+    /** Consumer-number fetch for the non-credit-card categories (electricity, water, DTH, …). */
+    BillFetch(String fetchRef, Long accountId, Long billerId, String consumerNumber, String customerName,
+              BigDecimal totalDue, LocalDate dueDate, String providerRef, OffsetDateTime expiresAt) {
+        this.fetchRef = fetchRef;
+        this.accountId = accountId;
+        this.billerId = billerId;
+        this.consumerNumber = consumerNumber;
+        this.customerName = customerName;
+        this.totalDue = totalDue;
+        this.minimumDue = totalDue;
         this.dueDate = dueDate;
         this.providerRef = providerRef;
         this.createdAt = OffsetDateTime.now();

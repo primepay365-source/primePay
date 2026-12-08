@@ -41,6 +41,7 @@ public class BillPaymentService {
 
     private final BillerRepository billers;
     private final BillFetchRepository fetches;
+    private final BillTestRecordRepository testRecords;
     private final BillPaymentProvider provider;
     private final AgentAccountRepository accounts;
     private final WalletService walletService;
@@ -53,13 +54,15 @@ public class BillPaymentService {
     private final NotificationService notifications;
     private final AuditService audit;
 
-    public BillPaymentService(BillerRepository billers, BillFetchRepository fetches, BillPaymentProvider provider,
+    public BillPaymentService(BillerRepository billers, BillFetchRepository fetches, BillTestRecordRepository testRecords,
+                              BillPaymentProvider provider,
                               AgentAccountRepository accounts, WalletService walletService, LedgerService ledger,
                               TransactionRecorder recorder, FinancialTransactionRepository transactions, LimitService limits,
                               ServiceDefinitionRepository services, CommissionEngine commission, NotificationService notifications,
                               AuditService audit) {
         this.billers = billers;
         this.fetches = fetches;
+        this.testRecords = testRecords;
         this.provider = provider;
         this.accounts = accounts;
         this.walletService = walletService;
@@ -73,18 +76,29 @@ public class BillPaymentService {
         this.audit = audit;
     }
 
-    public record BillerView(Long id, String category, String code, String name, boolean enabled) {
+    public record BillerView(Long id, String category, String code, String name, boolean enabled,
+                             String customerFieldLabel, String customerFieldHint, BigDecimal feeAmount) {
+    }
+
+    public record CategoryView(String code, String name) {
     }
 
     public record FetchedBillView(String fetchRef, Long billerId, String billerName, String cardLast4, String mobileMasked,
-                                  String customerName, BigDecimal totalDue, BigDecimal minimumDue, java.time.LocalDate dueDate,
-                                  BigDecimal charge, OffsetDateTime expiresAt) {
+                                  String consumerNumber, String customerName, BigDecimal totalDue, BigDecimal minimumDue,
+                                  java.time.LocalDate dueDate, BigDecimal charge, OffsetDateTime expiresAt) {
+    }
+
+    /** Distinct enabled bill-payment categories, for the category picker. */
+    @Transactional(readOnly = true)
+    public List<CategoryView> categories() {
+        return billers.findDistinctEnabledCategories().stream().map(c -> new CategoryView(c, categoryLabel(c))).toList();
     }
 
     @Transactional(readOnly = true)
     public List<BillerView> billers(String category) {
         return billers.findByCategoryAndEnabledTrueOrderByNameAsc(category).stream()
-                .map(b -> new BillerView(b.getId(), b.getCategory(), b.getBillerCode(), b.getName(), b.isEnabled())).toList();
+                .map(b -> new BillerView(b.getId(), b.getCategory(), b.getBillerCode(), b.getName(), b.isEnabled(),
+                        b.getCustomerFieldLabel(), b.getCustomerFieldHint(), b.getFeeAmount())).toList();
     }
 
     @Transactional
@@ -103,13 +117,42 @@ public class BillPaymentService {
         return view(saved, biller, service.getFeeAmount());
     }
 
+    /**
+     * Bill enquiry for a non-credit-card category (electricity, water, DTH, …): looks the consumer number up in the
+     * local accepted test records. An unknown number returns no bill (an error), never a random one; an already-paid
+     * or expired record is rejected. The record's pay_outcome is stashed in the fetch's provider ref so the later
+     * payment is deterministic. No real provider is contacted.
+     */
+    @Transactional
+    public FetchedBillView fetchByConsumer(AgentAccount actor, Long billerId, String consumerNumber) {
+        AgentAccount retailer = accounts.findById(actor.getId()).orElseThrow();
+        requireRetailer(retailer);
+        ServiceDefinition service = services.requireEnabled(ServiceDefinition.BILL_PAYMENT);
+        Biller biller = billers.findById(billerId).filter(Biller::isEnabled)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Choose an operator from the list."));
+        String consumer = consumerNumber == null ? "" : consumerNumber.trim();
+        String fieldName = biller.getCustomerFieldLabel() == null ? "number" : biller.getCustomerFieldLabel().toLowerCase();
+        BillTestRecord record = testRecords.findByBillerIdAndConsumerNumber(biller.getId(), consumer)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
+                        "No bill found for " + fieldName + " " + consumer + " at " + biller.getName() + ". Check the " + fieldName + " and try again."));
+        if ("PAID".equals(record.getStatus())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE, "This bill is already paid. Nothing is due for " + fieldName + " " + consumer + ".");
+        }
+        if ("EXPIRED".equals(record.getStatus())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE, "This bill has expired. Please contact " + biller.getName() + ".");
+        }
+        BillFetch saved = fetches.save(new BillFetch("BF" + UUID.randomUUID().toString().replace("-", "").substring(0, 20).toUpperCase(),
+                retailer.getId(), biller.getId(), consumer, record.getCustomerName(), Money.of(record.getAmount()),
+                record.getDueDate(), record.getPayOutcome(), OffsetDateTime.now().plus(FETCH_VALIDITY)));
+        return view(saved, biller, billFee(biller, service));
+    }
+
     @Transactional
     public FinancialTransaction pay(AgentAccount actor, String fetchRef, BigDecimal rawAmount, String idempotencyKey) {
         AgentAccount retailer = accounts.findById(actor.getId()).orElseThrow();
         requireRetailer(retailer);
         BigDecimal amount = Money.of(rawAmount);
         ServiceDefinition service = services.requireEnabled(ServiceDefinition.BILL_PAYMENT);
-        BigDecimal fee = Money.of(service.getFeeAmount());
         BillFetch bill = fetches.findByFetchRef(fetchRef).filter(f -> f.getAccountId().equals(retailer.getId()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Fetch the bill again before paying."));
         if (bill.getExpiresAt().isBefore(OffsetDateTime.now())) {
@@ -119,6 +162,10 @@ public class BillPaymentService {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "The amount can't be more than the total due of " + Money.format(bill.getTotalDue()) + ".");
         }
         Biller biller = billers.findById(bill.getBillerId()).orElseThrow();
+        BigDecimal fee = billFee(biller, service);
+        boolean card = bill.getConsumerNumber() == null;
+        String target = card ? biller.getName() + " · card ••" + bill.getCardLast4()
+                             : biller.getName() + " · " + bill.getConsumerNumber();
 
         Map<Long, Wallet> locked = lockChain(retailer);
         Wallet wallet = locked.get(walletService.getOrCreate(retailer).getId());
@@ -138,16 +185,22 @@ public class BillPaymentService {
         txn.setSourceAccountId(retailer.getId());
         txn.setBillerName(biller.getName());
         txn.setCustomerName(bill.getCustomerName());
-        txn.setCardLast4(bill.getCardLast4());
-        txn.setCustomerMobileMasked(bill.getMobileMasked());
-        txn.setRemarks(biller.getName() + " · card ••" + bill.getCardLast4());
-        ledger.debit(wallet, txn, amount, "BILL_PAYMENT", "Bill payment " + biller.getName() + " ••" + bill.getCardLast4());
+        if (card) {
+            txn.setCardLast4(bill.getCardLast4());
+            txn.setCustomerMobileMasked(bill.getMobileMasked());
+        }
+        txn.setRemarks(target);
+        ledger.debit(wallet, txn, amount, "BILL_PAYMENT", "Bill payment " + target);
         if (fee.signum() > 0) {
             ledger.debit(wallet, txn, fee, "FEE", "Bill payment charge");
         }
         recorder.move(txn, TxnStatus.PENDING, "Wallet debited; sent to biller (simulated)", retailer.getId());
 
-        BillPaymentProvider.PaymentResult result = provider.pay(biller.getBillerCode(), bill.getProviderRef(), bill.getCardLast4(), amount);
+        // Credit card goes through the mock provider; other categories use the accepted test record's outcome
+        // (stashed in the fetch's provider ref), keeping the simulation deterministic.
+        BillPaymentProvider.PaymentResult result = card
+                ? provider.pay(biller.getBillerCode(), bill.getProviderRef(), bill.getCardLast4(), amount)
+                : simulatedResult(bill.getProviderRef());
         txn.setExternalRef(result.providerRef());
         settle(txn, retailer, wallet, result);
         audit.record(retailer, "BILL_PAYMENT", "TRANSACTION", txn.getReferenceNo(), "status=" + txn.getStatus() + " amount=" + amount.toPlainString(),
@@ -185,7 +238,8 @@ public class BillPaymentService {
                 // (and any upline whose level the service's rule rewards) is paid. uplinesOnly excludes the payer.
                 commission.distribute(txn, retailer, true);
                 notifications.notify(retailer.getId(), NotificationService.MONEY, "Bill paid",
-                        Money.format(txn.getAmount()) + " paid to " + txn.getBillerName() + " card ••" + txn.getCardLast4() + ". Ref " + txn.getReferenceNo() + ".",
+                        Money.format(txn.getAmount()) + " paid to " + txn.getBillerName()
+                                + (txn.getCardLast4() != null ? " card ••" + txn.getCardLast4() : "") + ". Ref " + txn.getReferenceNo() + ".",
                         "/transactions/" + txn.getId());
             }
             case "FAILED" -> {
@@ -224,6 +278,30 @@ public class BillPaymentService {
 
     private static FetchedBillView view(BillFetch f, Biller biller, BigDecimal fee) {
         return new FetchedBillView(f.getFetchRef(), biller.getId(), biller.getName(), f.getCardLast4(), f.getMobileMasked(),
-                f.getCustomerName(), f.getTotalDue(), f.getMinimumDue(), f.getDueDate(), fee, f.getExpiresAt());
+                f.getConsumerNumber(), f.getCustomerName(), f.getTotalDue(), f.getMinimumDue(), f.getDueDate(), Money.of(fee), f.getExpiresAt());
+    }
+
+    private static BigDecimal billFee(Biller biller, ServiceDefinition service) {
+        return Money.of(biller.getFeeAmount() != null ? biller.getFeeAmount() : service.getFeeAmount());
+    }
+
+    /** Human label for a category code, e.g. MOBILE_POSTPAID -> "Mobile postpaid". */
+    static String categoryLabel(String code) {
+        String s = code.toLowerCase().replace('_', ' ');
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    /**
+     * Build a simulated payment result from a test record's outcome. The provider-ref prefix lets {@link #recheck}
+     * reuse the mock provider's status rules: SIMPEND -> success on recheck, SIMPNDF -> fails on recheck.
+     */
+    private static BillPaymentProvider.PaymentResult simulatedResult(String payOutcome) {
+        String ref = UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase();
+        return switch (payOutcome == null ? "SUCCESS" : payOutcome) {
+            case "FAILED" -> new BillPaymentProvider.PaymentResult("FAILED", "SIMFAIL" + ref, "Biller declined the payment (simulated)");
+            case "PENDING" -> new BillPaymentProvider.PaymentResult("PENDING", "SIMPEND" + ref, "Awaiting confirmation from the biller (simulated)");
+            case "PENDING_FAIL" -> new BillPaymentProvider.PaymentResult("PENDING", "SIMPNDF" + ref, "Awaiting confirmation from the biller (simulated)");
+            default -> new BillPaymentProvider.PaymentResult("SUCCESS", "SIMPAID" + ref, null);
+        };
     }
 }

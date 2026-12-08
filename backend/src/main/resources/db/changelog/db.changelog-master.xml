@@ -223,4 +223,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 027: scripts/027-bill-payment-categories.sql (multi-category BBPS operators + accepted test records) -->
+    <changeSet id="027" author="primepay">
+        <sqlFile path="scripts/027-bill-payment-categories.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/027-bill-payment-categories-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

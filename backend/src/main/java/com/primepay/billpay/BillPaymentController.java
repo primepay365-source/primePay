@@ -46,9 +46,9 @@ public class BillPaymentController {
     }
 
     @GetMapping("/categories")
-    public ApiResponse<List<Map<String, String>>> categories() {
+    public ApiResponse<List<BillPaymentService.CategoryView>> categories() {
         currentActor.require();
-        return ApiResponse.ok(List.of(Map.of("code", "CREDIT_CARD", "name", "Credit card")));
+        return ApiResponse.ok(bills.categories());
     }
 
     @GetMapping("/billers")
@@ -66,6 +66,16 @@ public class BillPaymentController {
     @PostMapping("/fetch")
     public ApiResponse<BillPaymentService.FetchedBillView> fetch(@Valid @RequestBody FetchBody body) {
         return ApiResponse.ok(bills.fetch(currentActor.require(), body.billerId(), body.cardLast4(), body.mobile()));
+    }
+
+    public record FetchBillBody(@NotNull Long billerId,
+                                @NotBlank @Pattern(regexp = "[A-Za-z0-9-]{3,40}", message = "Enter the consumer number") String consumerNumber) {
+    }
+
+    @Operation(summary = "Fetch a bill for an operator using its consumer number (mock enquiry against accepted test records)")
+    @PostMapping("/fetch-bill")
+    public ApiResponse<BillPaymentService.FetchedBillView> fetchBill(@Valid @RequestBody FetchBillBody body) {
+        return ApiResponse.ok(bills.fetchByConsumer(currentActor.require(), body.billerId(), body.consumerNumber()));
     }
 
     public record PayBody(@NotBlank String fetchRef,
