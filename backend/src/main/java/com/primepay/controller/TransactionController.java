@@ -19,6 +19,7 @@ import com.primepay.service.ReversalService;
 import com.primepay.service.TransactionQueryService;
 import com.primepay.service.TransferService;
 import com.primepay.util.CsvWriter;
+import com.primepay.util.XlsxWriter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -107,6 +108,18 @@ public class TransactionController {
         CsvWriter csv = new CsvWriter("Reference", "Date", "Type", "From", "To", "Amount", "Fee", "Status", "Remarks");
         rows.forEach(t -> csv.row(t.referenceNo(), t.createdAt(), t.typeLabel(), t.fromCode(), t.toCode(), t.amount(), t.fee(), t.status(), t.remarks()));
         return csv.download("primepay-transactions.csv");
+    }
+
+    @GetMapping(value = "/export.xlsx")
+    public ResponseEntity<byte[]> exportXlsx(@RequestParam(required = false) String q,
+                                             @RequestParam(required = false) TxnType type,
+                                             @RequestParam(required = false) TxnStatus status,
+                                             @RequestParam(required = false) LocalDate from,
+                                             @RequestParam(required = false) LocalDate to) {
+        var rows = query.search(currentActor.require(), new TransactionQueryService.Filter(q, type, status, from, to, null), 0, 5000);
+        XlsxWriter xlsx = new XlsxWriter("Transactions", "Reference", "Date", "Type", "From", "To", "Amount", "Fee", "Status", "Remarks");
+        rows.forEach(t -> xlsx.row(t.referenceNo(), String.valueOf(t.createdAt()), t.typeLabel(), t.fromCode(), t.toCode(), t.amount(), t.fee(), String.valueOf(t.status()), t.remarks()));
+        return xlsx.download("primepay-transactions.xlsx");
     }
 
     public record LedgerLine(String entryRef, String walletCode, String direction, String entryType, BigDecimal amount,

@@ -81,7 +81,10 @@ export function ReportsPage() {
           ))}
         </Box>
         <Box sx={{ flex: '999 1 520px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <Section title={r?.title ?? 'Report'} actions={<Button variant="outlined" color="inherit" disabled={!r} onClick={() => api.download(`/reports/${type}/export.csv`, `primepay-${type}-report.csv`, { from, to, q: query })}>Export CSV</Button>}>
+          <Section title={r?.title ?? 'Report'} actions={<Box sx={{ display: 'flex', gap: 1 }}>
+            <Button variant="contained" disabled={!r} onClick={() => api.download(`/reports/${type}/export.xlsx`, `primepay-${type}-report.xlsx`, { from, to, q: query })}>Export Excel</Button>
+            <Button variant="outlined" color="inherit" disabled={!r} onClick={() => api.download(`/reports/${type}/export.csv`, `primepay-${type}-report.csv`, { from, to, q: query })}>Export CSV</Button>
+          </Box>}>
             {r && <Typography variant="body2" color="text.secondary" sx={{ mt: -1 }}>{r.description}</Typography>}
             <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
               {!['balances', 'audit'].includes(type) && (

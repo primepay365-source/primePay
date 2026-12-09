@@ -46,7 +46,10 @@ export function TransactionsPage() {
         eyebrow="Money"
         title="Transactions"
         subtitle={user?.role === 'RETAILER' ? 'Your transactions' : user?.role === 'ADMIN' ? 'Every transaction on the platform' : "Yours and your network's"}
-        actions={<Button variant="outlined" color="inherit" onClick={() => api.download('/transactions/export.csv', 'primepay-transactions.csv', { q: query, type, status, from, to })}>Export CSV</Button>}
+        actions={<Box sx={{ display: 'flex', gap: 1 }}>
+          <Button variant="contained" onClick={() => api.download('/transactions/export.xlsx', 'primepay-transactions.xlsx', { q: query, type, status, from, to })}>Export Excel</Button>
+          <Button variant="outlined" color="inherit" onClick={() => api.download('/transactions/export.csv', 'primepay-transactions.csv', { q: query, type, status, from, to })}>Export CSV</Button>
+        </Box>}
       />
       <Section>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>

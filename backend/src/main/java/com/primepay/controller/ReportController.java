@@ -5,6 +5,7 @@ import com.primepay.model.ApiResponse;
 import com.primepay.security.CurrentActor;
 import com.primepay.service.ReportService;
 import com.primepay.util.CsvWriter;
+import com.primepay.util.XlsxWriter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.LocalDate;
 import org.springframework.http.ResponseEntity;
@@ -59,5 +60,16 @@ public class ReportController {
         CsvWriter csv = new CsvWriter(report.columns().stream().map(ReportService.Column::label).toArray(String[]::new));
         report.rows().forEach(row -> csv.row(report.columns().stream().map(c -> row.get(c.key())).toArray()));
         return csv.download("primepay-" + report.type() + "-report.csv");
+    }
+
+    @GetMapping(value = "/{type}/export.xlsx")
+    public ResponseEntity<byte[]> exportXlsx(@PathVariable String type,
+                                             @RequestParam(required = false) LocalDate from,
+                                             @RequestParam(required = false) LocalDate to,
+                                             @RequestParam(required = false) String q) {
+        ReportService.Report report = reports.report(currentActor.require(), type, from, to, q);
+        XlsxWriter xlsx = new XlsxWriter(report.type(), report.columns().stream().map(ReportService.Column::label).toArray(String[]::new));
+        report.rows().forEach(row -> xlsx.row(report.columns().stream().map(c -> row.get(c.key())).toArray()));
+        return xlsx.download("primepay-" + report.type() + "-report.xlsx");
     }
 }
