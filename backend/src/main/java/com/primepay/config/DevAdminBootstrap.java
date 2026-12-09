@@ -163,57 +163,73 @@ public class DevAdminBootstrap implements ApplicationRunner {
      */
     private void seedActivity(AgentAccount admin, AgentAccount sd1, AgentAccount md1, AgentAccount dt1,
                               AgentAccount rt1, AgentAccount rt2, AgentAccount dt2, AgentAccount rt3) {
-        try {
-            // Fund the chain: Super loads from the bank; every level tops up its own wallet (uplines earn margins).
+        // Each group is independent so one failing step never wipes out the rest of the sample data.
+        // Top-up amounts stay within the gateway category's per-payment cap (Education: ₹100 – ₹200,000).
+        safe("funding", () -> {
             transfers.requestLoad(sd1, new BigDecimal("1000000.00"), "NEFT", "SEEDUTR0001", key());
             transfers.requestLoad(sd1, new BigDecimal("250000.00"), "RTGS", "SEEDUTR0002", key());
-            topUp(md1, new BigDecimal("300000.00"));
-            topUp(dt1, new BigDecimal("150000.00"));
-            topUp(dt2, new BigDecimal("120000.00"));
+            topUp(md1, new BigDecimal("180000.00"));
+            topUp(dt1, new BigDecimal("120000.00"));
+            topUp(dt2, new BigDecimal("100000.00"));
             topUp(rt1, new BigDecimal("50000.00"));
             topUp(rt2, new BigDecimal("40000.00"));
             topUp(rt3, new BigDecimal("30000.00"));
+        });
 
-            // Saved bank accounts (verified by the simulated bank), then withdrawals (a/c ending 0000 is declined).
+        // Saved bank accounts (verified by the simulated bank), then withdrawals (a/c ending 0000 is declined).
+        safe("payouts", () -> {
             Long suresh = beneficiaries.add(rt1, "123456784410", "SBIN0001234", "Suresh Kumar").beneficiary().id();
             Long anita = beneficiaries.add(rt1, "998877660921", "FDRL0001234", "Anita George").beneficiary().id();
             Long joseph = beneficiaries.add(rt1, "445566770000", "CNRB0001234", "Joseph Mathew").beneficiary().id();
             beneficiaries.withdraw(rt1, suresh, new BigDecimal("5000.00"), "IMPS", key());
             beneficiaries.withdraw(rt1, anita, new BigDecimal("12000.00"), "NEFT", key());
             beneficiaries.withdraw(rt1, joseph, new BigDecimal("3200.00"), "IMPS", key());
+        });
 
-            // Bill payments: a credit card bill and an electricity bill (by consumer number).
+        // Bill payments: a credit card bill and an electricity bill (by consumer number).
+        safe("bills", () -> {
             Long hdfc = bills.billers("CREDIT_CARD").get(0).id();
             bills.pay(rt1, bills.fetch(rt1, hdfc, "4321", "9876543210").fetchRef(), new BigDecimal("2500.00"), key());
-            Long power = firstBiller("ELECTRICITY");
+            Long power = billerIdByCode(bills.billers("ELECTRICITY"), "EL-TSSPDCL");
             if (power != null) {
                 bills.pay(rt2, bills.fetchByConsumer(rt2, power, "100000001").fetchRef(), new BigDecimal("1450.00"), key());
             }
+        });
 
-            // Recharges: one success, one left PENDING (awaiting operator confirmation).
+        // Recharges: one success, one left PENDING (awaiting operator confirmation).
+        safe("recharges", () -> {
             Long airtel = firstRechargeBiller("MOBILE_PREPAID");
             if (airtel != null) {
                 bills.rechargePay(rt1, airtel, "9000000011", new BigDecimal("239.00"), key());
                 bills.rechargePay(rt3, airtel, "9000000013", new BigDecimal("299.00"), key());
             }
+        });
 
-            // Peer fund requests: one approved (money moves), one left OPEN for the approver to action.
+        // Peer fund requests: one approved (money moves), one left OPEN for the approver to action.
+        safe("fund-requests", () -> {
             FundRequestService.FundRequestView approved = fundRequests.create(rt1, new BigDecimal("5000.00"), "Float for the day");
             fundRequests.approve(dt1, approved.id());
             fundRequests.create(rt3, new BigDecimal("3000.00"), "Need working balance");
+        });
 
-            // A direct parent -> child transfer, and a second transfer reversed by the admin (demo of a reversal).
+        // A direct parent -> child transfer, and a second transfer reversed by the admin (demo of a reversal).
+        safe("transfer-and-reversal", () -> {
             transfers.transferToChild(dt1, rt2.getId(), new BigDecimal("2000.00"), key());
             FinancialTransaction toReverse = transfers.transferToChild(dt2, rt3.getId(), new BigDecimal("1500.00"), key());
             reversals.reverse(admin, toReverse.getId(), "Seed: demonstrating a reversal");
+        });
+    }
+
+    private void safe(String step, Runnable action) {
+        try {
+            action.run();
         } catch (RuntimeException e) {
-            logger.warn("DEV ONLY: sample activity could not be created: {}", e.getMessage());
+            logger.warn("DEV ONLY: seed step '{}' skipped: {}", step, e.getMessage());
         }
     }
 
-    private Long firstBiller(String category) {
-        List<BillPaymentService.BillerView> list = bills.billers(category);
-        return list.isEmpty() ? null : list.get(0).id();
+    private Long billerIdByCode(List<BillPaymentService.BillerView> list, String code) {
+        return list.stream().filter(b -> code.equals(b.code())).map(BillPaymentService.BillerView::id).findFirst().orElse(null);
     }
 
     private Long firstRechargeBiller(String category) {
