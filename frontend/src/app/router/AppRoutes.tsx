@@ -11,6 +11,7 @@ import { OnboardingPage } from '../../pages/distributors/OnboardingPage'
 import { HierarchyPage } from '../../pages/hierarchy/HierarchyPage'
 import { NotFoundPage } from '../../pages/NotFoundPage'
 import { ReportsPage } from '../../pages/reports/ReportsPage'
+import { TeamBusinessPage } from '../../pages/reports/TeamBusinessPage'
 import { AdjustmentsPage } from '../../pages/settings/AdjustmentsPage'
 import { AdminConfigPage } from '../../pages/settings/AdminConfigPage'
 import { AuditLogPage } from '../../pages/settings/AuditLogPage'
@@ -45,6 +46,7 @@ export function AppRoutes() {
         <Route path="/users/:id" element={only('users', <UserDetailPage />)} />
         <Route path="/approvals" element={only('approvals', <ApprovalsPage />)} />
         <Route path="/hierarchy" element={only('hierarchy', <HierarchyPage />)} />
+        <Route path="/team-business" element={only('teamBusiness', <TeamBusinessPage />)} />
         <Route path="/distributors/onboard" element={only('onboarding', <OnboardingPage />)} />
         <Route path="/wallet" element={only('wallet', <WalletPage />)} />
         <Route path="/wallet/transfer" element={<Navigate to="/add-funds" replace />} />

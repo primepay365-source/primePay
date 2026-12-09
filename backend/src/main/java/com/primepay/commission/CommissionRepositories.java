@@ -26,6 +26,8 @@ interface CommissionEntryRepository extends JpaRepository<CommissionEntry, Long>
 
     Page<CommissionEntry> findByEarnerAccountIdAndStatusOrderByIdDesc(Long earnerAccountId, String status, Pageable pageable);
 
+    List<CommissionEntry> findByEarnerAccountIdAndStatus(Long earnerAccountId, String status);
+
     @Query("select coalesce(sum(c.commissionAmount), 0) from CommissionEntry c where c.earnerAccountId = :accountId and c.status = :status and c.createdAt >= :from")
     BigDecimal sumForEarner(Long accountId, String status, OffsetDateTime from);
 

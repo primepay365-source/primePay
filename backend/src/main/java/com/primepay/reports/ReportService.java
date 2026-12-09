@@ -187,6 +187,67 @@ public class ReportService {
                 kpis, series, breakdownTitle, breakdown, recent, commissionTotal, commissionLines, networkCounts(actor, scope, byId));
     }
 
+    // ------------------------------------------------------------------ team business
+
+    public record TeamRow(String code, String name, String role, String parentCode, String parentName,
+                          BigDecimal payin, BigDecimal pos, BigDecimal bbps, BigDecimal payout, BigDecimal myCommission) {
+    }
+
+    public record TeamSummary(long totalAccounts, long activeAccounts, long superDistributors, long masterDistributors,
+                              long distributors, long retailers) {
+    }
+
+    public record TeamBusiness(TeamSummary summary, List<TeamRow> rows) {
+    }
+
+    /** Per-account business volume by channel across the caller's network, plus the commission the caller earned from each. */
+    @Transactional(readOnly = true)
+    public TeamBusiness teamBusiness(AgentAccount actor) {
+        Set<Long> scope = actor.getRole() == AccountRole.RETAILER ? Set.of(actor.getId()) : hierarchy.scopeIds(actor);
+        Map<Long, AgentAccount> byId = accounts.findAll().stream().collect(Collectors.toMap(AgentAccount::getId, Function.identity()));
+        List<AgentAccount> network = scope.stream().filter(id -> !id.equals(actor.getId())).map(byId::get)
+                .filter(a -> a != null && a.getRole() != AccountRole.ADMIN)
+                .sorted(Comparator.comparing(AgentAccount::getAccountCode)).toList();
+
+        OffsetDateTime from = start(LocalDate.of(2000, 1, 1));
+        OffsetDateTime to = start(LocalDate.now(zone).plusDays(1));
+        Map<Long, BigDecimal> payin = new HashMap<>(), pos = new HashMap<>(), bbps = new HashMap<>(), payout = new HashMap<>();
+        for (FinancialTransaction t : inScope(actor, scope, from, to)) {
+            if (t.getStatus() != TxnStatus.SUCCESS) {
+                continue;
+            }
+            Long init = t.getInitiatorAccountId();
+            switch (t.getType()) {
+                case ADD_FUNDS -> {
+                    if ("POS".equals(t.getGatewayCategory())) pos.merge(init, t.getAmount(), BigDecimal::add);
+                    else payin.merge(init, t.getAmount(), BigDecimal::add);
+                }
+                case BILL_PAYMENT -> bbps.merge(init, t.getAmount(), BigDecimal::add);
+                case PAYOUT -> payout.merge(init, t.getAmount(), BigDecimal::add);
+                default -> { }
+            }
+        }
+        Map<Long, BigDecimal> myComm = commission.creditedBySourceInitiator(actor.getId());
+
+        List<TeamRow> rows = network.stream().map(a -> {
+            AgentAccount p = a.getParent();
+            return new TeamRow(a.getAccountCode(), a.getDisplayName(), a.getRole().name(),
+                    p == null ? null : p.getAccountCode(), p == null ? null : p.getDisplayName(),
+                    payin.getOrDefault(a.getId(), BigDecimal.ZERO), pos.getOrDefault(a.getId(), BigDecimal.ZERO),
+                    bbps.getOrDefault(a.getId(), BigDecimal.ZERO), payout.getOrDefault(a.getId(), BigDecimal.ZERO),
+                    myComm.getOrDefault(a.getId(), BigDecimal.ZERO));
+        }).toList();
+
+        TeamSummary summary = new TeamSummary(network.size(), network.stream().filter(AgentAccount::isActive).count(),
+                countRole(network, AccountRole.SUPER_DISTRIBUTOR), countRole(network, AccountRole.MASTER_DISTRIBUTOR),
+                countRole(network, AccountRole.DISTRIBUTOR), countRole(network, AccountRole.RETAILER));
+        return new TeamBusiness(summary, rows);
+    }
+
+    private static long countRole(List<AgentAccount> list, AccountRole role) {
+        return list.stream().filter(a -> a.getRole() == role).count();
+    }
+
     // ------------------------------------------------------------------ reports
 
     public record Column(String key, String label, boolean numeric) {

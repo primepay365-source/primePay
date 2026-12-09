@@ -30,6 +30,11 @@ public class ReportController {
         return ApiResponse.ok(reports.dashboard(currentActor.require()));
     }
 
+    @GetMapping("/team-business")
+    public ApiResponse<ReportService.TeamBusiness> teamBusiness() {
+        return ApiResponse.ok(reports.teamBusiness(currentActor.require()));
+    }
+
     @GetMapping("/reconciliation")
     public ApiResponse<ReportService.Reconciliation> reconciliation() {
         currentActor.requireRole(AccountRole.ADMIN);

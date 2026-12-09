@@ -26,6 +26,29 @@ public class CommissionStats {
     public record Totals(BigDecimal paid, BigDecimal platform, BigDecimal reversed, long count) {
     }
 
+    /**
+     * Commission this earner was credited, grouped by the source transaction's initiating account — i.e. how much
+     * the viewer earned from each downline account's business. Used by the Team Business rollup.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, BigDecimal> creditedBySourceInitiator(Long earnerId) {
+        List<CommissionEntry> list = entries.findByEarnerAccountIdAndStatus(earnerId, "CREDITED");
+        if (list.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> sourceIds = list.stream().map(CommissionEntry::getSourceTxnId).distinct().toList();
+        Map<Long, Long> initiatorByTxn = transactions.findAllById(sourceIds).stream()
+                .collect(Collectors.toMap(FinancialTransaction::getId, FinancialTransaction::getInitiatorAccountId, (a, b) -> a));
+        Map<Long, BigDecimal> out = new java.util.HashMap<>();
+        for (CommissionEntry e : list) {
+            Long initiator = initiatorByTxn.get(e.getSourceTxnId());
+            if (initiator != null) {
+                out.merge(initiator, e.getCommissionAmount(), BigDecimal::add);
+            }
+        }
+        return out;
+    }
+
     public record Row(Long transactionId, String transactionRef, OffsetDateTime createdAt, Long earnerAccountId, String levelRole,
                       BigDecimal baseAmount, BigDecimal amount, String status) {
     }

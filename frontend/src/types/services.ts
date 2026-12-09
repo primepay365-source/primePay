@@ -6,6 +6,13 @@ export interface BillCategory { code: string; name: string }
 
 export interface ChannelInfo { terminalId: string; chargePercent: number; minAmount: number; maxAmount: number; enabled: boolean }
 
+export interface TeamRow {
+  code: string; name: string; role: string; parentCode: string | null; parentName: string | null
+  payin: number; pos: number; bbps: number; payout: number; myCommission: number
+}
+export interface TeamSummary { totalAccounts: number; activeAccounts: number; superDistributors: number; masterDistributors: number; distributors: number; retailers: number }
+export interface TeamBusiness { summary: TeamSummary; rows: TeamRow[] }
+
 export interface FetchedBill {
   fetchRef: string
   billerId: number
