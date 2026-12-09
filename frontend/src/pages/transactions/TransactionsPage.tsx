@@ -7,21 +7,20 @@ import { Section } from '../../components/common/Section'
 import { TransactionTable } from '../../components/tables/TransactionTable'
 import { useApiData } from '../../hooks/useApiData'
 import { useAuth } from '../../hooks/useAuth'
+import { useMeta } from '../../hooks/useMeta'
 import { api } from '../../services/api'
 import type { Transaction, TxnStatus } from '../../types/domain'
 import { count } from '../../utils/format'
 
-const TYPES: Array<[string, string]> = [
-  ['', 'All types'], ['WALLET_LOAD', 'Wallet load'], ['WALLET_TRANSFER', 'Wallet transfer'], ['PAYOUT', 'Withdrawal'], ['BILL_PAYMENT', 'Bill payment'], ['ADD_FUNDS', 'Add funds'],
-  ['COMMISSION', 'Commission'], ['REVERSAL', 'Reversal'], ['ADJUSTMENT', 'Adjustment'],
-]
-const STATUSES: Array<TxnStatus | ''> = ['', 'SUCCESS', 'PENDING', 'FAILED', 'REVERSED', 'INITIATED']
-
 export function TransactionsPage() {
   const { user } = useAuth()
+  const meta = useMeta()
+  // Transaction types and statuses come from the backend enums (so new types like Recharge appear automatically).
+  const types: Array<[string, string]> = [['', 'All types'], ...(meta.data?.transactionTypes ?? []).map((o) => [o.value, o.label] as [string, string])]
+  const statuses: Array<TxnStatus | ''> = ['', ...(meta.data?.transactionStatuses ?? []).map((o) => o.value as TxnStatus)]
   const [searchParams] = useSearchParams()
   // Opened from a service's "All …" link with ?type=…, so the list starts filtered to that one service.
-  const initialType = TYPES.some(([v]) => v && v === searchParams.get('type')) ? searchParams.get('type')! : ''
+  const initialType = searchParams.get('type') ?? ''
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
   const [type, setType] = useState(initialType)
@@ -57,11 +56,11 @@ export function TransactionsPage() {
           <TextField size="small" type="date" label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
           <TextField size="small" type="date" label="To" value={to} onChange={(e) => setTo(e.target.value)} />
           <TextField size="small" select label="Type" value={type} onChange={(e) => setType(e.target.value)} sx={{ minWidth: 170 }}>
-            {TYPES.map(([v, l]) => <MenuItem key={l} value={v}>{l}</MenuItem>)}
+            {types.map(([v, l]) => <MenuItem key={l} value={v}>{l}</MenuItem>)}
           </TextField>
         </Box>
         <Box role="group" aria-label="Status" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {STATUSES.map((s) => (
+          {statuses.map((s) => (
             <Chip key={s || 'all'} aria-pressed={status === s} onClick={() => setStatus(s)} color={status === s ? 'secondary' : 'default'} variant={status === s ? 'filled' : 'outlined'}
               label={`${s ? s.charAt(0) + s.slice(1).toLowerCase() : 'All'} · ${count(s ? counts.data?.[s] ?? 0 : total)}`} sx={{ height: 36, fontWeight: 500 }} />
           ))}

@@ -9,31 +9,11 @@ import { Section } from '../../components/common/Section'
 import { StatusChip } from '../../components/common/StatusChip'
 import { DataTable } from '../../components/tables/DataTable'
 import { useApiData } from '../../hooks/useApiData'
-import { useAuth } from '../../hooks/useAuth'
+import { useMeta } from '../../hooks/useMeta'
 import { api } from '../../services/api'
 import { colors } from '../../theme/tokens'
-import type { Role } from '../../types/auth'
 import type { Report } from '../../types/domain'
 import { amount, date, dateTime, todayIso } from '../../utils/format'
-
-interface ReportDef { key: string; label: string; group: string; roles?: Role[] }
-
-const REPORTS: ReportDef[] = [
-  { key: 'wallet-load', label: 'Wallet load', group: 'Wallet', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR'] },
-  { key: 'transactions', label: 'Transactions', group: 'Transactions' },
-  { key: 'bill-payment', label: 'Bill payments', group: 'Services' },
-  { key: 'add-funds', label: 'Add funds', group: 'Services' },
-  { key: 'payout', label: 'Withdrawals', group: 'Services' },
-  { key: 'failed', label: 'Failed transactions', group: 'Transactions' },
-  { key: 'commission', label: 'Commission', group: 'Commission', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR'] },
-  { key: 'retailer', label: 'Retailers', group: 'Network', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR'] },
-  { key: 'distributor', label: 'Distributors', group: 'Network', roles: ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR'] },
-  { key: 'master', label: 'Master Distributors', group: 'Network', roles: ['ADMIN', 'SUPER_DISTRIBUTOR'] },
-  { key: 'super', label: 'Super Distributors', group: 'Network', roles: ['ADMIN'] },
-  { key: 'business', label: 'Daily business', group: 'Business' },
-  { key: 'balances', label: 'Wallet balances', group: 'Wallet' },
-  { key: 'audit', label: 'Audit', group: 'Compliance', roles: ['ADMIN'] },
-]
 
 function renderCell(key: string, value: unknown, row: Record<string, unknown>, numeric: boolean, type: string) {
   if (value === null || value === undefined) return ''
@@ -46,9 +26,9 @@ function renderCell(key: string, value: unknown, row: Record<string, unknown>, n
 }
 
 export function ReportsPage() {
-  const { user } = useAuth()
-  const available = REPORTS.filter((r) => !r.roles || (user && r.roles.includes(user.role)))
-  const [type, setType] = useState(available[0]?.key ?? 'transactions')
+  const meta = useMeta()
+  const available = meta.data?.reports ?? []
+  const [type, setType] = useState('transactions')
   const [from, setFrom] = useState(todayIso(-29))
   const [to, setTo] = useState(todayIso())
   const [q, setQ] = useState('')
