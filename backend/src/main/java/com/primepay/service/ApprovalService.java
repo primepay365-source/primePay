@@ -89,7 +89,7 @@ public class ApprovalService {
                 "/users/" + account.getId());
         if (approve) {
             notifications.notify(account.getId(), NotificationService.ACCOUNT, "Welcome to PrimePay",
-                    "Your distributor account " + account.getAccountCode() + " was approved and is now active.", "/dashboard");
+                    "Your " + AccountService.label(account.getRole()) + " account " + account.getAccountCode() + " was approved and is now active.", "/dashboard");
         }
         return view(application);
     }

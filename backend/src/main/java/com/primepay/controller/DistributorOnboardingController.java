@@ -60,6 +60,14 @@ public class DistributorOnboardingController {
         return onboardingService.requestOtp(jwt, request);
     }
 
+    /** Which of these contacts are still verified, so the wizard can show it again after a page reload. */
+    @PostMapping("/otp/status")
+    public com.primepay.model.OtpStatusResponse otpStatus(
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody com.primepay.model.OtpStatusRequest request) {
+        return onboardingService.otpStatus(jwt, request);
+    }
+
     @PostMapping("/otp/verify")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void verifyOtp(

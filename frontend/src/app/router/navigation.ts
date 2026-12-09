@@ -41,7 +41,7 @@ const NETWORK: readonly Role[] = ['ADMIN', 'SUPER_DISTRIBUTOR', 'MASTER_DISTRIBU
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: DashboardOutlined, roles: ROLES },
   { key: 'users', label: (r) => (r === 'ADMIN' ? 'Users' : 'My network'), path: '/users', icon: GroupsOutlined, roles: NETWORK },
-  { key: 'approvals', label: (r) => (r === 'ADMIN' ? 'Approvals' : 'My applications'), path: '/approvals', icon: FactCheckOutlined, roles: ['ADMIN', 'MASTER_DISTRIBUTOR'] },
+  { key: 'approvals', label: (r) => (r === 'ADMIN' ? 'Approvals' : 'My applications'), path: '/approvals', icon: FactCheckOutlined, roles: NETWORK },
   { key: 'hierarchy', label: 'Hierarchy', path: '/hierarchy', icon: AccountTreeOutlined, roles: NETWORK },
   { key: 'teamBusiness', label: 'Team business', path: '/team-business', icon: InsightsOutlined, roles: NETWORK },
   // Create any user through the full onboarding wizard; every creator role (not Retailer) can reach it.

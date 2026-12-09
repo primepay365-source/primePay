@@ -1,6 +1,8 @@
 package com.primepay.repository;
 
 import com.primepay.entity.AgentAccount;
+import com.primepay.model.AccountRole;
+import com.primepay.model.AccountStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -25,4 +27,6 @@ public interface AgentAccountRepository extends JpaRepository<AgentAccount, Long
     boolean existsByMobile(String mobile);
 
     List<AgentAccount> findByParent_IdIn(Collection<Long> parentIds);
+
+    List<AgentAccount> findByRoleAndStatus(AccountRole role, AccountStatus status);
 }

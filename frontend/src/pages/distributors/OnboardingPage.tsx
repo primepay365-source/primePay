@@ -16,6 +16,66 @@ import { ROLE_LABELS } from '../../utils/roles'
 
 const STEPS = ['Personal info', 'KYC', 'Bank details', 'Limits & commission', 'Agreement']
 const DRAFT_KEY = 'primepay.onboardingDraft'
+// Kept in this browser tab only, so a reload doesn't lose them. The photo is stored if it fits (sessionStorage ~5 MB).
+const PHOTO_KEY = 'primepay.onboardingPhoto'
+const ROLE_KEY = 'primepay.onboardingRole'
+
+function savePhoto(file: File | null) {
+  try {
+    if (!file) { sessionStorage.removeItem(PHOTO_KEY); return }
+    const reader = new FileReader()
+    reader.onload = () => {
+      try {
+        sessionStorage.setItem(PHOTO_KEY, JSON.stringify({ name: file.name, type: file.type, data: reader.result }))
+      } catch {
+        sessionStorage.removeItem(PHOTO_KEY) // too large to keep; the user re-uploads after a reload
+      }
+    }
+    reader.readAsDataURL(file)
+  } catch {
+    // storage unavailable
+  }
+}
+
+async function readPhoto(): Promise<File | null> {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PHOTO_KEY) ?? 'null') as { name: string; type: string; data: string } | null
+    if (!saved) return null
+    const blob = await (await fetch(saved.data)).blob()
+    return new File([blob], saved.name, { type: saved.type })
+  } catch {
+    return null
+  }
+}
+
+function clearSavedWizard() {
+  for (const k of [DRAFT_KEY, PHOTO_KEY, ROLE_KEY]) {
+    try { sessionStorage.removeItem(k) } catch { /* storage unavailable */ }
+  }
+}
+// Same rules as the backend (ContactNormalizer): a 10-digit Indian mobile, optionally with +91 / 91 / 0 in front.
+const MOBILE = /^(?:\+?91|0)?[6-9]\d{9}$/
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+const mobileOk = (v: string) => MOBILE.test(v.replace(/[\s-]/g, ''))
+
+type Channel = 'SMS' | 'EMAIL'
+interface OtpState { sent: string | null; code: string; verified: boolean }
+const NO_OTP: OtpState = { sent: null, code: '', verified: false }
+
+/** Send / enter / verify a one-time code for one contact (mobile or email). */
+function OtpRow({ label, state, onCode, onVerify }: { label: string; state: OtpState; onCode: (c: string) => void; onVerify: () => void }) {
+  if (state.verified || state.sent === null) return null
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+        <TextField label={`${label} code`} value={state.code} inputProps={{ inputMode: 'numeric', autoComplete: 'one-time-code' }}
+          onChange={(e) => onCode(e.target.value.replace(/\D/g, '').slice(0, 6))} sx={{ flex: 1, minWidth: 0 }} />
+        <Button variant="contained" onClick={onVerify} disabled={state.code.length !== 6} sx={{ whiteSpace: 'nowrap' }}>Verify {label.toLowerCase()}</Button>
+      </Box>
+      <Typography variant="body2" color="text.secondary">{state.sent}</Typography>
+    </Box>
+  )
+}
 
 interface Draft {
   accountCode: string; fullName: string; mobile: string; email: string; address: string
@@ -45,24 +105,27 @@ function readDraft(): Draft {
  */
 export function OnboardingPage() {
   const { user } = useAuth()
-  // You can create the roles below you; a Platform Admin is never created this way (it has no KYC/bank/parent).
-  const creatableRoles = (user ? CREATABLE[user.role] : []).filter((r) => r !== 'ADMIN')
-  const [role, setRole] = useState<Role>(creatableRoles[0] ?? 'RETAILER')
+  // Every role you may create, including another Platform Admin when you are one (it has no parent account).
+  const creatableRoles = user ? CREATABLE[user.role] : []
+  const [role, setRole] = useState<Role>(() => {
+    const saved = sessionStorage.getItem(ROLE_KEY) as Role | null
+    return saved && creatableRoles.includes(saved) ? saved : creatableRoles.find((r) => r !== 'ADMIN') ?? creatableRoles[0] ?? 'RETAILER'
+  })
   const [parentId, setParentId] = useState<number | ''>('')
   const [step, setStep] = useState(0)
   const [d, setD] = useState<Draft>(() => {
     const draft = readDraft()
-    return draft.accountCode ? draft : { ...draft, accountCode: suggestCode(creatableRoles[0] ?? 'RETAILER') }
+    return draft.accountCode ? draft : { ...draft, accountCode: suggestCode(creatableRoles.find((r) => r !== 'ADMIN') ?? creatableRoles[0] ?? 'RETAILER') }
   })
-  const [photo, setPhoto] = useState<File | null>(null)
-  const [otp, setOtp] = useState('')
-  const [devOtp, setDevOtp] = useState<string | null>(null)
-  const [sentMsg, setSentMsg] = useState<string | null>(null)
-  const [verified, setVerified] = useState(false)
+  const [photo, setPhotoState] = useState<File | null>(null)
+  const setPhoto = (file: File | null) => { setPhotoState(file); savePhoto(file) }
+  const [otp, setOtp] = useState<Record<Channel, OtpState>>({ SMS: NO_OTP, EMAIL: NO_OTP })
+  const patchOtp = (c: Channel, v: Partial<OtpState>) => setOtp((o) => ({ ...o, [c]: { ...o[c], ...v } }))
+  const needsParent = role !== 'ADMIN'
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [done, setDone] = useState<{ accountCode: string; username: string; initialPassword: string } | null>(null)
+  const [done, setDone] = useState<{ accountCode: string; username: string; initialPassword: string; distributorAccountId: number } | null>(null)
 
   const candidates = useApiData(() => api.get<UserRow[]>('/users', { status: 'ACTIVE' }), [])
   const agreementVersion = agreementVersionFor(role)
@@ -91,19 +154,44 @@ export function OnboardingPage() {
     }
   }, [d])
 
+  useEffect(() => {
+    try { sessionStorage.setItem(ROLE_KEY, role) } catch { /* storage unavailable */ }
+  }, [role])
+
+  // After a reload: bring back the photo, and ask the server which contacts are still verified (valid for 30 minutes
+  // after verifying), so the user doesn't need new codes.
+  useEffect(() => {
+    let cancelled = false
+    readPhoto().then((file) => { if (!cancelled && file) setPhotoState(file) })
+    const { mobile, email } = readDraft()
+    if (mobile || email) {
+      apiClient.post<{ mobileVerified: boolean; emailVerified: boolean }>('/onboarding/distributors/otp/status', { mobile, email: email.trim() })
+        .then(({ data }) => {
+          if (cancelled) return
+          setOtp((o) => ({
+            SMS: data.mobileVerified ? { ...NO_OTP, verified: true } : o.SMS,
+            EMAIL: data.emailVerified ? { ...NO_OTP, verified: true } : o.EMAIL,
+          }))
+        })
+        .catch(() => { /* not verified, or offline: the user verifies again */ })
+    }
+    return () => { cancelled = true }
+  }, [])
+
   const set = (k: keyof Draft) => (e: React.ChangeEvent<HTMLInputElement>) => setD({ ...d, [k]: e.target.value })
 
   const stepProblems: string[][] = [
     [
       !role && 'Choose the role to create',
-      !parentId && 'Choose the parent account',
+      needsParent && !parentId && 'Choose the parent account',
       !/^[A-Za-z0-9_-]{3,40}$/.test(d.accountCode) && 'User ID: 3–40 letters, numbers, - or _',
       !d.fullName.trim() && 'Enter the full name',
-      !/^\+?[0-9]{7,15}$/.test(d.mobile) && 'Enter a valid mobile number',
-      !/^\S+@\S+\.\S+$/.test(d.email) && 'Enter a valid email',
+      !mobileOk(d.mobile) && 'Enter a valid 10-digit Indian mobile number',
+      !EMAIL.test(d.email.trim()) && 'Enter a valid email',
       !d.address.trim() && 'Enter the business address',
       !photo && 'Upload a photo (JPG, PNG or WebP, up to 5 MB)',
-      !verified && 'Verify the mobile number with OTP',
+      !otp.SMS.verified && 'Verify the mobile number with a code',
+      !otp.EMAIL.verified && 'Verify the email address with a code',
     ].filter(Boolean) as string[],
     [!(d.kycNumber.replace(/\s/g, '').length >= 4) && 'Enter the document number'].filter(Boolean) as string[],
     [
@@ -113,29 +201,42 @@ export function OnboardingPage() {
       !/^[0-9]{9,18}$/.test(d.accountNumber) && 'Account number must be 9–18 digits',
       d.accountNumber !== d.confirmAccount && 'Account numbers do not match',
     ].filter(Boolean) as string[],
-    [Number(d.velocityDaily) < Number(d.velocityPerTransaction) && 'Daily limit must be at least the per-transaction limit'].filter(Boolean) as string[],
+    [
+      !(Number(d.velocityPerTransaction) > 0) && 'Enter the max per transfer',
+      Number(d.velocityDaily) < Number(d.velocityPerTransaction) && 'Daily limit must be at least the per-transaction limit',
+      ...(['commissionPayin', 'commissionPayout', 'commissionBillPayment'] as const).map((k) => {
+        const v = Number(d[k])
+        return (d[k] === '' || !(v >= 0 && v <= 100)) && 'Commission rates must be between 0 and 100%'
+      }),
+    ].filter((p, i, all) => p && all.indexOf(p) === i) as string[],
     [!accepted && 'Accept the agreement'].filter(Boolean) as string[],
   ]
 
-  async function requestOtp() {
+  async function requestOtp(channel: Channel) {
     setError(null)
     try {
-      const { data } = await apiClient.post<{ message: string; developmentCode?: string; code?: string }>('/onboarding/distributors/otp/request', { mobile: d.mobile, email: d.email })
-      setSentMsg(data.message)
-      setDevOtp((data as Record<string, string>).developmentCode ?? (data as Record<string, string>).code ?? null)
+      const { data } = await apiClient.post<{ message: string }>('/onboarding/distributors/otp/request', { channel, mobile: d.mobile, email: d.email.trim() })
+      // A new code replaces the old one, so clear whatever was typed for the old code.
+      patchOtp(channel, { sent: data.message, code: '', verified: false })
     } catch (e) {
       setError(errorMessage(e))
     }
   }
 
-  async function verifyOtp() {
+  async function verifyOtp(channel: Channel) {
     setError(null)
     try {
-      await apiClient.post('/onboarding/distributors/otp/verify', { mobile: d.mobile, code: otp })
-      setVerified(true)
+      await apiClient.post('/onboarding/distributors/otp/verify', { channel, mobile: d.mobile, email: d.email.trim(), code: otp[channel].code })
+      patchOtp(channel, { verified: true, code: '' })
     } catch (e) {
       setError(errorMessage(e))
     }
+  }
+
+  /** Editing a verified contact means it must be verified again. */
+  const setContact = (k: 'mobile' | 'email', channel: Channel) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setD({ ...d, [k]: e.target.value })
+    if (otp[channel].sent !== null || otp[channel].verified) patchOtp(channel, NO_OTP)
   }
 
   async function submit() {
@@ -145,8 +246,8 @@ export function OnboardingPage() {
     try {
       const body = new FormData()
       body.append('request', new Blob([JSON.stringify({
-        role, parentId: role === 'ADMIN' ? null : parentId,
-        accountCode: d.accountCode, fullName: d.fullName, mobile: d.mobile, email: d.email, address: d.address,
+        role, parentId: needsParent ? parentId : null,
+        accountCode: d.accountCode.trim(), fullName: d.fullName.trim(), mobile: d.mobile, email: d.email.trim(), address: d.address.trim(),
         kycDocumentType: d.kycDocumentType, kycLastFour: d.kycNumber.replace(/\s/g, '').slice(-4),
         bankAccountHolder: d.bankAccountHolder, bankName: d.bankName, bankIfsc: d.bankIfsc.toUpperCase(), bankAccountLastFour: d.accountNumber.slice(-4),
         velocityPerTransaction: Number(d.velocityPerTransaction), velocityDaily: Number(d.velocityDaily),
@@ -156,9 +257,14 @@ export function OnboardingPage() {
       body.append('photo', photo)
       const { data } = await apiClient.post('/onboarding/distributors', body, { headers: { 'Content-Type': 'multipart/form-data' } })
       setDone(data)
-      sessionStorage.removeItem(DRAFT_KEY)
+      clearSavedWizard()
     } catch (e) {
-      setError(errorMessage(e))
+      const message = errorMessage(e)
+      // The server no longer accepts a verification (expired, or a contact was changed): verify again on step 1.
+      if (/mobile verification/i.test(message)) patchOtp('SMS', NO_OTP)
+      if (/email verification/i.test(message)) patchOtp('EMAIL', NO_OTP)
+      if (/verification/i.test(message)) setStep(0)
+      setError(message)
     } finally {
       setBusy(false)
     }
@@ -172,11 +278,12 @@ export function OnboardingPage() {
         <PageHeader eyebrow="Network" title="Application submitted" />
         <Section>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, alignItems: 'flex-start' }}>
-            <Typography>{ROLE_LABELS[role]} <b>{done.accountCode}</b> was created for {d.fullName}. Its status is <b>Pending approval</b>: a Platform Admin reviews it next.</Typography>
+            <Typography>{ROLE_LABELS[role]} <b>{done.accountCode}</b> was created for {d.fullName}. Its status is <b>Pending approval</b>: a Platform Admin reviews it next, and you get a notification when they decide.</Typography>
             <Alert severity="info">Once approved, they sign in with username <b>{done.username}</b> and temporary password <b>{done.initialPassword}</b>. Share these privately; they won't be shown again.</Alert>
             <Box sx={{ display: 'flex', gap: 1 }}>
-              <Button variant="contained" component={RouterLink} to="/approvals">View applications</Button>
-              <Button variant="outlined" color="inherit" onClick={() => { setDone(null); setD({ ...EMPTY, accountCode: suggestCode(role) }); setStep(0); setVerified(false); setAccepted(false); setPhoto(null) }}>Add another</Button>
+              <Button variant="contained" component={RouterLink} to="/approvals">{user.role === 'ADMIN' ? 'Review applications' : 'My applications'}</Button>
+              <Button variant="outlined" color="inherit" component={RouterLink} to={`/users/${done.distributorAccountId}`}>Open account</Button>
+              <Button variant="outlined" color="inherit" onClick={() => { setDone(null); setD({ ...EMPTY, accountCode: suggestCode(role) }); setStep(0); setOtp({ SMS: NO_OTP, EMAIL: NO_OTP }); setAccepted(false); setPhoto(null) }}>Add another</Button>
             </Box>
           </Box>
         </Section>
@@ -190,15 +297,16 @@ export function OnboardingPage() {
       <Box component="ol" aria-label="Onboarding steps" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1.25 }}>
         {STEPS.map((label, i) => {
           const isDone = i < step && stepProblems[i].length === 0
+          const incomplete = i < step && stepProblems[i].length > 0
           const current = i === step
           return (
             <li key={label}>
               <ButtonBase onClick={() => setStep(i)} aria-current={current ? 'step' : undefined}
                 sx={{ width: '100%', minHeight: 60, justifyContent: 'flex-start', gap: 1.25, px: 1.5, borderRadius: 3, border: `1px solid ${current ? colors.indigo600 : colors.border}`, bgcolor: current ? colors.indigo50 : 'background.paper' }}>
-                <Box sx={{ width: 30, height: 30, flex: 'none', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, bgcolor: isDone ? colors.success : current ? colors.indigo600 : '#EEF1F6', color: isDone || current ? '#fff' : colors.textSecondary }}>
-                  {isDone ? <CheckRounded sx={{ fontSize: 18 }} /> : i + 1}
+                <Box sx={{ width: 30, height: 30, flex: 'none', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, bgcolor: isDone ? colors.success : incomplete ? colors.warning : current ? colors.indigo600 : '#EEF1F6', color: isDone || current || incomplete ? '#fff' : colors.textSecondary }}>
+                  {isDone ? <CheckRounded sx={{ fontSize: 18 }} /> : incomplete ? '!' : i + 1}
                 </Box>
-                <Box sx={{ textAlign: 'left' }}><Typography variant="caption" color="text.secondary">Step {i + 1}</Typography><Typography sx={{ fontWeight: 600, fontSize: 14 }}>{label}</Typography></Box>
+                <Box sx={{ textAlign: 'left' }}><Typography variant="caption" color={incomplete ? 'warning.main' : 'text.secondary'}>{incomplete ? `Step ${i + 1} · needs attention` : `Step ${i + 1}`}</Typography><Typography sx={{ fontWeight: 600, fontSize: 14 }}>{label}</Typography></Box>
               </ButtonBase>
             </li>
           )
@@ -207,28 +315,40 @@ export function OnboardingPage() {
       <Section title={STEPS[step]}>
         {step === 0 && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-            <TextField select required label="Role to create" value={role} onChange={(e) => { const r = e.target.value as Role; setRole(r); setD({ ...d, accountCode: suggestCode(r) }) }}
+            <TextField select required label="Role to create" value={role} onChange={(e) => { const r = e.target.value as Role; setRole(r); setD({ ...d, accountCode: d.accountCode && !/^PP-(AD|SD|MD|DT|RT)-\d+$/.test(d.accountCode) ? d.accountCode : suggestCode(r) }) }}
               helperText={creatableRoles.length === 0 ? 'Your role cannot create users' : `You can create: ${creatableRoles.map((r) => ROLE_LABELS[r]).join(', ')}`}>
               {creatableRoles.map((r) => <MenuItem key={r} value={r}>{ROLE_LABELS[r]}</MenuItem>)}
             </TextField>
-            <TextField select required label="Parent account" value={parentId} onChange={(e) => setParentId(Number(e.target.value))}
-              helperText={parents.length === 0 ? `You need an active ${parentText(role)} first` : `A ${ROLE_LABELS[role]} belongs to a ${parentText(role)}`}>
-              {parents.map((p) => <MenuItem key={p.id} value={p.id}>{p.code} · {p.name} · {ROLE_LABELS[p.role]}{p.you ? ' (you)' : ''}</MenuItem>)}
-            </TextField>
-            <TextField label="User ID (also the sign-in username)" value={d.accountCode} onChange={set('accountCode')} placeholder="PP-DT-3400" />
+            {needsParent ? (
+              <TextField select required label="Parent account" value={parentId} onChange={(e) => setParentId(Number(e.target.value))}
+                helperText={parents.length === 0 ? `You need an active ${parentText(role)} first` : `A ${ROLE_LABELS[role]} belongs to a ${parentText(role)}`}>
+                {parents.map((p) => <MenuItem key={p.id} value={p.id}>{p.code} · {p.name} · {ROLE_LABELS[p.role]}{p.you ? ' (you)' : ''}</MenuItem>)}
+              </TextField>
+            ) : (
+              <TextField label="Parent account" value="None: a Platform Admin sits at the top" disabled helperText="Platform Admins have no parent account" />
+            )}
+            <TextField label="User ID (also the sign-in username)" value={d.accountCode} onChange={set('accountCode')} placeholder={suggestCode(role).replace(/\d+$/, '10001')} />
             <TextField label="Full name" value={d.fullName} onChange={set('fullName')} />
-            <TextField label="Email" type="email" value={d.email} onChange={set('email')} />
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-              <TextField label="Mobile" value={d.mobile} onChange={(e) => { setD({ ...d, mobile: e.target.value }); setVerified(false) }} sx={{ flex: 1 }} helperText={verified ? '✓ Verified' : ' '} />
-              <Button variant="outlined" color="inherit" onClick={requestOtp} disabled={!/^\+?[0-9]{7,15}$/.test(d.mobile) || verified} sx={{ mt: 0.25 }}>Send OTP</Button>
+              <TextField label="Email" type="email" value={d.email} onChange={setContact('email', 'EMAIL')} sx={{ flex: 1 }}
+                helperText={otp.EMAIL.verified ? '✓ Verified' : 'A code is sent to this email'} FormHelperTextProps={{ sx: { color: otp.EMAIL.verified ? 'success.main' : undefined } }} />
+              <Button variant="outlined" color="inherit" onClick={() => requestOtp('EMAIL')} disabled={!EMAIL.test(d.email.trim()) || otp.EMAIL.verified} sx={{ mt: 0.25, whiteSpace: 'nowrap' }}>
+                {otp.EMAIL.sent ? 'Resend code' : 'Send code'}
+              </Button>
             </Box>
-            {!verified && devOtp !== null && (
-              <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                <TextField label="6-digit OTP" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} sx={{ width: 160 }} />
-                <Button variant="contained" onClick={verifyOtp} disabled={otp.length !== 6}>Verify</Button>
-                {sentMsg && <Typography variant="body2" color="text.secondary">{sentMsg}</Typography>}
-                {devOtp && <Typography variant="body2" color="text.secondary">Development: the code is <b>{devOtp}</b></Typography>}
-              </Box>
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+              <TextField label="Mobile" value={d.mobile} onChange={setContact('mobile', 'SMS')} sx={{ flex: 1 }} inputProps={{ inputMode: 'tel' }}
+                helperText={otp.SMS.verified ? '✓ Verified' : '10-digit Indian mobile'} FormHelperTextProps={{ sx: { color: otp.SMS.verified ? 'success.main' : undefined } }} />
+              <Button variant="outlined" color="inherit" onClick={() => requestOtp('SMS')} disabled={!mobileOk(d.mobile) || otp.SMS.verified} sx={{ mt: 0.25, whiteSpace: 'nowrap' }}>
+                {otp.SMS.sent ? 'Resend OTP' : 'Send OTP'}
+              </Button>
+            </Box>
+            {/* Each code box sits under its own field: email on the left, mobile on the right. */}
+            {[otp.EMAIL, otp.SMS].some((o) => o.sent !== null && !o.verified) && (
+              <>
+                <Box><OtpRow label="Email" state={otp.EMAIL} onCode={(c) => patchOtp('EMAIL', { code: c })} onVerify={() => verifyOtp('EMAIL')} /></Box>
+                <Box><OtpRow label="Mobile" state={otp.SMS} onCode={(c) => patchOtp('SMS', { code: c })} onVerify={() => verifyOtp('SMS')} /></Box>
+              </>
             )}
             <TextField label="Business address" value={d.address} onChange={set('address')} multiline minRows={2} sx={{ gridColumn: '1 / -1' }} />
             <Box sx={{ gridColumn: '1 / -1' }}>
@@ -252,7 +372,7 @@ export function OnboardingPage() {
             <TextField label="IFSC" value={d.bankIfsc} onChange={(e) => setD({ ...d, bankIfsc: e.target.value.toUpperCase() })} />
             <Box />
             <TextField label="Account number" type="password" value={d.accountNumber} onChange={(e) => setD({ ...d, accountNumber: e.target.value.replace(/\D/g, '') })} />
-            <TextField label="Confirm account number" value={d.confirmAccount} onChange={(e) => setD({ ...d, confirmAccount: e.target.value.replace(/\D/g, '') })} />
+            <TextField label="Confirm account number" type="password" value={d.confirmAccount} onChange={(e) => setD({ ...d, confirmAccount: e.target.value.replace(/\D/g, '') })} />
           </Box>
         )}
         {step === 3 && (
@@ -261,6 +381,7 @@ export function OnboardingPage() {
             <TextField label="Daily transfer limit (₹)" type="number" value={d.velocityDaily} onChange={set('velocityDaily')} />
             <TextField label="Payout commission (%)" type="number" value={d.commissionPayout} onChange={set('commissionPayout')} helperText="Recorded with the application; live rates come from the commission rules." />
             <TextField label="Pay-in commission (%)" type="number" value={d.commissionPayin} onChange={set('commissionPayin')} />
+            <TextField label="Bill payment commission (%)" type="number" value={d.commissionBillPayment} onChange={set('commissionBillPayment')} />
           </Box>
         )}
         {step === 4 && (
@@ -270,10 +391,19 @@ export function OnboardingPage() {
               [Agreement text to be supplied by your legal team. The version number and acceptance time are stored with the application.]
             </Box>
             <FormControlLabel control={<Checkbox checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />} label={`I have read and accept the ${ROLE_LABELS[role]} Agreement and confirm the details are correct.`} />
-            {stepProblems.slice(0, 4).some((p) => p.length) && <Alert severity="warning">Some earlier steps are incomplete: {stepProblems.slice(0, 4).flat()[0]}.</Alert>}
+            {stepProblems.slice(0, 4).some((p) => p.length) && (
+              <Alert severity="warning">
+                Finish these before submitting:
+                <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
+                  {stepProblems.slice(0, 4).flatMap((problems, i) => problems.map((p) => (
+                    <li key={`${i}-${p}`}><ButtonBase onClick={() => setStep(i)} sx={{ textDecoration: 'underline', fontSize: 'inherit' }}>{STEPS[i]}</ButtonBase>: {p}</li>
+                  )))}
+                </Box>
+              </Alert>
+            )}
           </>
         )}
-        {stepProblems[step].length > 0 && step < 4 && <Typography variant="body2" color="text.secondary">To continue: {stepProblems[step][0]}.</Typography>}
+        {stepProblems[step].length > 0 && step < 4 && <Typography variant="body2" color="text.secondary">To continue: {stepProblems[step].join('; ')}.</Typography>}
         {error && <Alert severity="error">{error}</Alert>}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1, borderTop: `1px solid ${colors.border}`, pt: 2 }}>
           <Button variant="outlined" color="inherit" disabled={step === 0} onClick={() => setStep(step - 1)}>Back</Button>

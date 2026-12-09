@@ -11,7 +11,11 @@ import com.primepay.model.OnboardDistributorRequest;
 import com.primepay.model.OnboardingResponse;
 import com.primepay.model.OtpRequest;
 import com.primepay.model.OtpResponse;
+import com.primepay.model.OtpChannel;
 import com.primepay.model.OtpVerificationRequest;
+import com.primepay.exception.BusinessException;
+import com.primepay.exception.ErrorCode;
+import com.primepay.util.ContactNormalizer;
 import com.primepay.repository.AccountUserRepository;
 import com.primepay.repository.AgentAccountRepository;
 import com.primepay.repository.DistributorOnboardingRepository;
@@ -43,6 +47,7 @@ public class DistributorOnboardingService {
     private final PasswordEncoder passwordEncoder;
     private final UserService userService;
     private final AccountService accountService;
+    private final NotificationService notifications;
 
     public DistributorOnboardingService(
             AgentAccountRepository accounts,
@@ -51,7 +56,8 @@ public class DistributorOnboardingService {
             OtpService otpService,
             PasswordEncoder passwordEncoder,
             UserService userService,
-            AccountService accountService) {
+            AccountService accountService,
+            NotificationService notifications) {
         this.accounts = accounts;
         this.users = users;
         this.onboardings = onboardings;
@@ -59,23 +65,42 @@ public class DistributorOnboardingService {
         this.passwordEncoder = passwordEncoder;
         this.userService = userService;
         this.accountService = accountService;
+        this.notifications = notifications;
     }
 
+    /** Sends a code to the applicant's mobile (channel SMS) or email (channel EMAIL). Both must be verified. */
     public OtpResponse requestOtp(Jwt jwt, OtpRequest request) {
         AgentAccount actor = requireActor(jwt);
-        return otpService.request(actor.getId(), request.mobile(), request.email());
+        OtpChannel channel = request.channelOrDefault();
+        // Refuse a contact that already belongs to an account before sending a code, not after all five steps.
+        if (channel == OtpChannel.EMAIL) {
+            if (accounts.existsByEmail(ContactNormalizer.email(request.email()))) {
+                throw new BusinessException(ErrorCode.DUPLICATE, "This email address is already used by another account.");
+            }
+        } else if (accounts.existsByMobile(ContactNormalizer.mobile(request.mobile()))) {
+            throw new BusinessException(ErrorCode.DUPLICATE, "This mobile number is already used by another account.");
+        }
+        return otpService.request(actor.getId(), channel, request.mobile(), request.email());
+    }
+
+    public com.primepay.model.OtpStatusResponse otpStatus(Jwt jwt, com.primepay.model.OtpStatusRequest request) {
+        AgentAccount actor = requireActor(jwt);
+        return new com.primepay.model.OtpStatusResponse(
+                otpService.isVerified(actor.getId(), OtpChannel.SMS, request.mobile()),
+                otpService.isVerified(actor.getId(), OtpChannel.EMAIL, request.email()));
     }
 
     public void verifyOtp(Jwt jwt, OtpVerificationRequest request) {
         AgentAccount actor = requireActor(jwt);
-        otpService.verify(actor.getId(), request.mobile(), request.code());
+        otpService.verify(actor.getId(), request.channelOrDefault(), request.mobile(), request.email(), request.code());
     }
 
     @Transactional
     public OnboardingResponse submit(Jwt jwt, OnboardDistributorRequest request, MultipartFile photo) {
         AgentAccount actor = requireActor(jwt);
         validateSubmission(request, photo);
-        otpService.requireVerified(actor.getId(), request.mobile());
+        // Both contacts must have been verified with a code (they stay verified for 30 minutes after verifying).
+        otpService.requireVerified(actor.getId(), request.mobile(), request.email());
 
         byte[] image;
         try {
@@ -107,7 +132,22 @@ public class DistributorOnboardingService {
                 photo.getContentType().toLowerCase(Locale.ROOT),
                 image,
                 OffsetDateTime.now()));
+        otpService.consume(actor.getId(), request.mobile(), request.email());
+        notifySubmitted(actor, account, request.role());
         return OnboardingResponse.from(onboarding, initialPassword);
+    }
+
+    /** Tells the submitter the application is waiting, and every active Platform Admin that there is one to review. */
+    private void notifySubmitted(AgentAccount actor, AgentAccount account, AccountRole role) {
+        String who = account.getAccountCode() + " · " + account.getDisplayName() + " (" + AccountService.label(role) + ")";
+        notifications.notify(actor.getId(), NotificationService.ACCOUNT, "Application submitted",
+                who + " is waiting for Platform Admin approval.", "/users/" + account.getId());
+        for (AgentAccount admin : accounts.findByRoleAndStatus(AccountRole.ADMIN, AccountStatus.ACTIVE)) {
+            if (!admin.getId().equals(actor.getId())) {
+                notifications.notify(admin.getId(), NotificationService.ACCOUNT, "New application to review",
+                        who + " was submitted by " + actor.getAccountCode() + ".", "/approvals");
+            }
+        }
     }
 
     private AgentAccount requireActor(Jwt jwt) {
