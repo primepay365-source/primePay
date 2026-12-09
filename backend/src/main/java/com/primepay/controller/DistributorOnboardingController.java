@@ -68,6 +68,62 @@ public class DistributorOnboardingController {
         onboardingService.verifyOtp(jwt, request);
     }
 
+    public record EmailOtpRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email String email) {
+    }
+
+    @PostMapping("/otp/email/request")
+    public OtpResponse requestEmailOtp(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EmailOtpRequest request) {
+        return onboardingService.requestEmailOtp(jwt, request.email());
+    }
+
+    public record EmailOtpVerify(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email String email,
+                                 @jakarta.validation.constraints.Pattern(regexp = "[0-9]{4,8}") String code) {
+    }
+
+    @PostMapping("/otp/email/verify")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void verifyEmailOtp(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EmailOtpVerify request) {
+        onboardingService.verifyEmailOtp(jwt, request.email(), request.code());
+    }
+
+    public record AadhaarOtpRequest(@jakarta.validation.constraints.Pattern(regexp = "[0-9]{4}") String aadhaarLastFour,
+                                    @jakarta.validation.constraints.Pattern(regexp = "\\+?[0-9]{7,15}") String mobile,
+                                    @jakarta.validation.constraints.Email String email) {
+    }
+
+    @PostMapping("/otp/aadhaar/request")
+    public OtpResponse requestAadhaarOtp(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody AadhaarOtpRequest request) {
+        return onboardingService.requestAadhaarOtp(jwt, request.aadhaarLastFour(), request.mobile(), request.email());
+    }
+
+    public record AadhaarOtpVerify(@jakarta.validation.constraints.Pattern(regexp = "[0-9]{4}") String aadhaarLastFour,
+                                   @jakarta.validation.constraints.Pattern(regexp = "[0-9]{4,8}") String code) {
+    }
+
+    @PostMapping("/otp/aadhaar/verify")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void verifyAadhaarOtp(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody AadhaarOtpVerify request) {
+        onboardingService.verifyAadhaarOtp(jwt, request.aadhaarLastFour(), request.code());
+    }
+
+    public record PanVerifyRequest(@jakarta.validation.constraints.NotBlank String pan, @jakarta.validation.constraints.Size(max = 160) String name) {
+    }
+
+    @PostMapping("/verify-pan")
+    public com.primepay.model.ApiResponse<com.primepay.service.PanVerifier.Result> verifyPan(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PanVerifyRequest request) {
+        return com.primepay.model.ApiResponse.ok(onboardingService.verifyPan(jwt, request.pan(), request.name()));
+    }
+
+    public record IfscVerifyRequest(@jakarta.validation.constraints.NotBlank String ifsc) {
+    }
+
+    @PostMapping("/verify-ifsc")
+    public com.primepay.model.ApiResponse<com.primepay.service.IfscVerifier.Result> verifyIfsc(
+            @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody IfscVerifyRequest request) {
+        return com.primepay.model.ApiResponse.ok(onboardingService.verifyIfsc(jwt, request.ifsc()));
+    }
+
     @PostMapping(consumes = "multipart/form-data")
     @ResponseStatus(HttpStatus.CREATED)
     public OnboardingResponse submit(

@@ -57,6 +57,10 @@ public class OtpVerification {
     @Column(name = "consumed_at")
     private OffsetDateTime consumedAt;
 
+    /** Verified but not yet consumed: used by multi-step onboarding (verify now, require/consume at submit). */
+    @Column(nullable = false)
+    private boolean verified;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt;
 
@@ -78,6 +82,16 @@ public class OtpVerification {
         return otp;
     }
 
+    /** A code for a generic verification purpose (onboarding mobile/email/Aadhaar), addressed by a stable challengeRef. */
+    public static OtpVerification verificationChallenge(Long accountId, String purpose, String challengeRef, String channel,
+                                                        String destinationMasked, String codeHash, OffsetDateTime expiresAt) {
+        OtpVerification otp = new OtpVerification(accountId, purpose, codeHash, expiresAt);
+        otp.challengeRef = challengeRef;
+        otp.channel = channel;
+        otp.destinationMasked = destinationMasked;
+        return otp;
+    }
+
     public boolean usable(OffsetDateTime now, int maxAttempts) {
         return consumedAt == null && expiresAt.isAfter(now) && attempts < maxAttempts;
     }
@@ -86,16 +100,21 @@ public class OtpVerification {
         attempts++;
     }
 
+    public void markVerified() {
+        verified = true;
+    }
+
     public void consume() {
         consumedAt = OffsetDateTime.now();
     }
 
-    /** A fresh code for the same challenge: wrong-attempt count and expiry start again. */
+    /** A fresh code for the same challenge: wrong-attempt count, verified flag and expiry start again. */
     void reissue(String newCodeHash, OffsetDateTime newExpiry) {
         codeHash = newCodeHash;
         expiresAt = newExpiry;
         attempts = 0;
         resendCount++;
+        verified = false;
         createdAt = OffsetDateTime.now();
     }
 

@@ -37,9 +37,13 @@ public class ApprovalService {
     }
 
     public record Application(Long id, Long accountId, String accountCode, String fullName, String role, String submittedBy,
-                              String mobile, String email, String address, String kycDocumentType, String kycLastFour,
+                              String mobile, String alternateMobile, String email, String dateOfBirth, String address,
+                              String nameOnAadhaar, String aadhaarLastFour, String nameOnPan, String panLastFour,
                               String bankAccountHolder, String bankName, String bankIfsc, String bankAccountLastFour,
-                              BigDecimal velocityPerTransaction, BigDecimal velocityDaily, BigDecimal commissionPayout,
+                              BigDecimal velocityPayinPerTxn, BigDecimal velocityPayinDaily,
+                              BigDecimal velocityPayoutPerTxn, BigDecimal velocityPayoutDaily,
+                              BigDecimal commissionPayin, BigDecimal commissionPayout, BigDecimal commissionBillPayment,
+                              boolean mobileVerified, boolean emailVerified, boolean aadhaarVerified, boolean panVerified, boolean ifscVerified,
                               String agreementVersion, OffsetDateTime agreementAcceptedAt, String status, OffsetDateTime submittedAt,
                               String decisionNote, OffsetDateTime decidedAt) {
     }
@@ -72,12 +76,16 @@ public class ApprovalService {
         if (approve) {
             account.changeStatus(AccountStatus.ACTIVE);
             wallets.getOrCreate(account);
-            // The velocity values captured in step 4 become this user's transfer limits.
-            TransactionLimit limit = limits.findByScopeAndAccountIdAndServiceCode("USER", account.getId(), "WALLET_TRANSFER")
-                    .orElseGet(() -> TransactionLimit.forUser(account.getId(), "WALLET_TRANSFER"));
-            BigDecimal daily = application.getVelocityDaily();
-            limit.update(BigDecimal.ONE, application.getVelocityPerTransaction(), daily, daily.multiply(BigDecimal.valueOf(30)), 1000, 25000, null, admin.getId());
-            limits.save(limit);
+            // The velocity values captured in step 4 become this user's transfer/service limits. PAYIN limits apply to
+            // wallet top-ups (ADD_FUNDS, WALLET_LOAD); PAYOUT limits apply to withdrawals and wallet transfers.
+            provisionLimit(account.getId(), "ADD_FUNDS", application.getVelocityPayinPerTxn(), application.getVelocityPayinDaily(), admin.getId());
+            provisionLimit(account.getId(), "WALLET_LOAD", application.getVelocityPayinPerTxn(), application.getVelocityPayinDaily(), admin.getId());
+            provisionLimit(account.getId(), "PAYOUT", application.getVelocityPayoutPerTxn(), application.getVelocityPayoutDaily(), admin.getId());
+            provisionLimit(account.getId(), "WALLET_TRANSFER", application.getVelocityPayoutPerTxn(), application.getVelocityPayoutDaily(), admin.getId());
+            // Commission captured in step 4 is recorded against the account (global rules stay admin-managed).
+            audit.record(admin, "ONBOARD_COMMISSION", "USER", account.getAccountCode(),
+                    "payin=" + application.getCommissionPayin() + "% payout=" + application.getCommissionPayout()
+                            + "% bill=" + application.getCommissionBillPayment() + "%");
         } else {
             account.changeStatus(AccountStatus.REJECTED);
         }
@@ -94,11 +102,25 @@ public class ApprovalService {
         return view(application);
     }
 
+    private void provisionLimit(Long accountId, String serviceCode, BigDecimal perTxn, BigDecimal daily, Long adminId) {
+        if (perTxn == null || daily == null) {
+            return;
+        }
+        TransactionLimit limit = limits.findByScopeAndAccountIdAndServiceCode("USER", accountId, serviceCode)
+                .orElseGet(() -> TransactionLimit.forUser(accountId, serviceCode));
+        limit.update(BigDecimal.ONE, perTxn, daily, daily.multiply(BigDecimal.valueOf(30)), 1000, 25000, null, adminId);
+        limits.save(limit);
+    }
+
     private static Application view(DistributorOnboarding o) {
         return new Application(o.getId(), o.getDistributor().getId(), o.getDistributor().getAccountCode(), o.getFullName(),
-                o.getDistributor().getRole().name(), o.getCreatedBy().getAccountCode(), o.getMobile(), o.getEmail(), o.getAddress(),
-                o.getKycDocumentType(), o.getKycLastFour(), o.getBankAccountHolder(), o.getBankName(), o.getBankIfsc(),
-                o.getBankAccountLastFour(), o.getVelocityPerTransaction(), o.getVelocityDaily(), o.getCommissionPayout(),
+                o.getDistributor().getRole().name(), o.getCreatedBy().getAccountCode(),
+                o.getMobile(), o.getAlternateMobile(), o.getEmail(), o.getDateOfBirth() == null ? null : o.getDateOfBirth().toString(), o.getAddress(),
+                o.getNameOnAadhaar(), o.getAadhaarLastFour(), o.getNameOnPan(), o.getPanLastFour(),
+                o.getBankAccountHolder(), o.getBankName(), o.getBankIfsc(), o.getBankAccountLastFour(),
+                o.getVelocityPayinPerTxn(), o.getVelocityPayinDaily(), o.getVelocityPayoutPerTxn(), o.getVelocityPayoutDaily(),
+                o.getCommissionPayin(), o.getCommissionPayout(), o.getCommissionBillPayment(),
+                o.isMobileVerified(), o.isEmailVerified(), o.isAadhaarVerified(), o.isPanVerified(), o.isIfscVerified(),
                 o.getAgreementVersion(), o.getAgreementAcceptedAt(), o.getStatus(), o.getSubmittedAt(), o.getDecisionNote(), o.getDecidedAt());
     }
 }

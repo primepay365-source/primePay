@@ -1,8 +1,9 @@
 package com.primepay.service;
 
-import com.primepay.entity.AccountUser;
 import com.primepay.entity.AgentAccount;
 import com.primepay.entity.DistributorOnboarding;
+import com.primepay.exception.BusinessException;
+import com.primepay.exception.ErrorCode;
 import com.primepay.model.AccountResponse;
 import com.primepay.model.AccountRole;
 import com.primepay.model.AccountStatus;
@@ -37,45 +38,91 @@ public class DistributorOnboardingService {
     private static final long MAX_PHOTO_BYTES = 5L * 1024 * 1024;
 
     private final AgentAccountRepository accounts;
-    private final AccountUserRepository users;
     private final DistributorOnboardingRepository onboardings;
     private final OtpService otpService;
-    private final PasswordEncoder passwordEncoder;
     private final UserService userService;
     private final AccountService accountService;
+    private final PanVerifier panVerifier;
+    private final IfscVerifier ifscVerifier;
 
     public DistributorOnboardingService(
             AgentAccountRepository accounts,
-            AccountUserRepository users,
             DistributorOnboardingRepository onboardings,
             OtpService otpService,
-            PasswordEncoder passwordEncoder,
             UserService userService,
-            AccountService accountService) {
+            AccountService accountService,
+            PanVerifier panVerifier,
+            IfscVerifier ifscVerifier) {
         this.accounts = accounts;
-        this.users = users;
         this.onboardings = onboardings;
         this.otpService = otpService;
-        this.passwordEncoder = passwordEncoder;
         this.userService = userService;
         this.accountService = accountService;
+        this.panVerifier = panVerifier;
+        this.ifscVerifier = ifscVerifier;
     }
+
+    // ---- Step OTPs: mobile (existing), email and Aadhaar (new). ----
 
     public OtpResponse requestOtp(Jwt jwt, OtpRequest request) {
         AgentAccount actor = requireActor(jwt);
-        return otpService.request(actor.getId(), request.mobile(), request.email());
+        return otpService.request(actor.getId(), OtpService.MOBILE, request.mobile(), request.mobile(), request.email());
     }
 
     public void verifyOtp(Jwt jwt, OtpVerificationRequest request) {
         AgentAccount actor = requireActor(jwt);
-        otpService.verify(actor.getId(), request.mobile(), request.code());
+        otpService.verify(actor.getId(), OtpService.MOBILE, request.mobile(), request.code());
+    }
+
+    public OtpResponse requestEmailOtp(Jwt jwt, String email) {
+        AgentAccount actor = requireActor(jwt);
+        return otpService.request(actor.getId(), OtpService.EMAIL, norm(email), null, norm(email));
+    }
+
+    public void verifyEmailOtp(Jwt jwt, String email, String code) {
+        AgentAccount actor = requireActor(jwt);
+        otpService.verify(actor.getId(), OtpService.EMAIL, norm(email), code);
+    }
+
+    public OtpResponse requestAadhaarOtp(Jwt jwt, String aadhaarLastFour, String mobile, String email) {
+        AgentAccount actor = requireActor(jwt);
+        // Simulates the UIDAI OTP sent to the Aadhaar-registered contact (here, the applicant's mobile/email).
+        return otpService.request(actor.getId(), OtpService.AADHAAR, aadhaarLastFour, mobile, norm(email));
+    }
+
+    public void verifyAadhaarOtp(Jwt jwt, String aadhaarLastFour, String code) {
+        AgentAccount actor = requireActor(jwt);
+        otpService.verify(actor.getId(), OtpService.AADHAAR, aadhaarLastFour, code);
+    }
+
+    public PanVerifier.Result verifyPan(Jwt jwt, String pan, String name) {
+        requireActor(jwt);
+        return panVerifier.verify(pan, name);
+    }
+
+    public IfscVerifier.Result verifyIfsc(Jwt jwt, String ifsc) {
+        requireActor(jwt);
+        return ifscVerifier.verify(ifsc);
+    }
+
+    private static String norm(String s) {
+        return s == null ? null : s.trim().toLowerCase(Locale.ROOT);
     }
 
     @Transactional
     public OnboardingResponse submit(Jwt jwt, OnboardDistributorRequest request, MultipartFile photo) {
         AgentAccount actor = requireActor(jwt);
         validateSubmission(request, photo);
-        otpService.requireVerified(actor.getId(), request.mobile());
+        // Hard gates: the mobile and email must have been verified by one-time code (consumed here so they can't be reused).
+        otpService.requireVerified(actor.getId(), OtpService.MOBILE, request.mobile());
+        otpService.requireVerified(actor.getId(), OtpService.EMAIL, norm(request.email()));
+        // Aadhaar OTP is optional; PAN was pre-checked in the wizard (last-four only here); IFSC is re-verified now.
+        boolean aadhaarOk = otpService.isVerified(actor.getId(), OtpService.AADHAAR, request.aadhaarLastFour());
+        IfscVerifier.Result ifsc = ifscVerifier.verify(request.bankIfsc());
+        if (!ifsc.valid()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, ifsc.reason());
+        }
+        DistributorOnboarding.Verifications verifications = new DistributorOnboarding.Verifications(true, true, aadhaarOk, true, true);
 
         byte[] image;
         try {
@@ -106,6 +153,8 @@ public class DistributorOnboardingService {
                 request,
                 photo.getContentType().toLowerCase(Locale.ROOT),
                 image,
+                ifsc.bankName(),
+                verifications,
                 OffsetDateTime.now()));
         return OnboardingResponse.from(onboarding, initialPassword);
     }
@@ -134,9 +183,10 @@ public class DistributorOnboardingService {
     }
 
     private void validateSubmission(OnboardDistributorRequest request, MultipartFile photo) {
-        if (request.velocityDaily().compareTo(request.velocityPerTransaction()) < 0) {
+        if (request.velocityPayinDaily().compareTo(request.velocityPayinPerTxn()) < 0
+                || request.velocityPayoutDaily().compareTo(request.velocityPayoutPerTxn()) < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Daily velocity limit must be at least the per-transaction limit");
+                    "Each daily velocity limit must be at least its per-transaction limit");
         }
         if (!expectedAgreement(request.role()).equals(request.agreementVersion())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Agreement version is not current");

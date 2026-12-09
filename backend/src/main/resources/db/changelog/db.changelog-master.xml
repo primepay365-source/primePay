@@ -271,4 +271,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 033: scripts/033-onboarding-kyc-extension.sql (full-brief onboarding KYC fields + OTP verified flag) -->
+    <changeSet id="033" author="primepay">
+        <sqlFile path="scripts/033-onboarding-kyc-extension.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/033-onboarding-kyc-extension-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>
