@@ -1,9 +1,9 @@
 package com.primepay.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.primepay.common.api.ApiError;
-import com.primepay.common.api.ApiResponse;
-import com.primepay.common.error.ErrorCode;
+import com.primepay.exception.ErrorCode;
+import com.primepay.model.ApiError;
+import com.primepay.model.ApiResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Arrays;

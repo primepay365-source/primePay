@@ -1,10 +1,10 @@
 package com.primepay.security;
 
-import com.primepay.common.error.BusinessException;
-import com.primepay.common.error.ErrorCode;
-import com.primepay.user.AccountRole;
-import com.primepay.user.AgentAccount;
-import com.primepay.user.AgentAccountRepository;
+import com.primepay.entity.AgentAccount;
+import com.primepay.exception.BusinessException;
+import com.primepay.exception.ErrorCode;
+import com.primepay.model.AccountRole;
+import com.primepay.repository.AgentAccountRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
