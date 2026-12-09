@@ -18,16 +18,19 @@ const STEPS = ['Personal info', 'KYC', 'Bank details', 'Limits & commission', 'A
 const DRAFT_KEY = 'primepay.onboardingDraft'
 
 interface Draft {
-  accountCode: string; fullName: string; mobile: string; email: string; address: string
-  kycDocumentType: string; kycNumber: string
+  accountCode: string; fullName: string; mobile: string; alternateMobile: string; email: string; dateOfBirth: string; address: string
+  nameOnAadhaar: string; aadhaarNumber: string; nameOnPan: string; panNumber: string
   bankAccountHolder: string; bankName: string; bankIfsc: string; accountNumber: string; confirmAccount: string
-  velocityPerTransaction: string; velocityDaily: string; commissionPayin: string; commissionPayout: string; commissionBillPayment: string
+  velocityPayinPerTxn: string; velocityPayinDaily: string; velocityPayoutPerTxn: string; velocityPayoutDaily: string
+  commissionPayin: string; commissionPayout: string; commissionBillPayment: string
 }
 
 const EMPTY: Draft = {
-  accountCode: '', fullName: '', mobile: '', email: '', address: '', kycDocumentType: 'PAN', kycNumber: '',
+  accountCode: '', fullName: '', mobile: '', alternateMobile: '', email: '', dateOfBirth: '', address: '',
+  nameOnAadhaar: '', aadhaarNumber: '', nameOnPan: '', panNumber: '',
   bankAccountHolder: '', bankName: '', bankIfsc: '', accountNumber: '', confirmAccount: '',
-  velocityPerTransaction: '200000', velocityDaily: '1000000', commissionPayin: '0', commissionPayout: '0.20', commissionBillPayment: '0',
+  velocityPayinPerTxn: '200000', velocityPayinDaily: '1000000', velocityPayoutPerTxn: '100000', velocityPayoutDaily: '500000',
+  commissionPayin: '0', commissionPayout: '0.20', commissionBillPayment: '0',
 }
 
 function readDraft(): Draft {
@@ -38,14 +41,53 @@ function readDraft(): Draft {
   }
 }
 
+/** Inline one-time-code widget: Send, then enter the code and Verify. Dev codes are written to the server log. */
+function OtpVerify({ sendPath, sendBody, verifyPath, verifyBodyFor, verified, onVerified, disabled }: {
+  sendPath: string; sendBody: object; verifyPath: string; verifyBodyFor: (code: string) => object
+  verified: boolean; onVerified: () => void; disabled?: boolean
+}) {
+  const [sent, setSent] = useState(false)
+  const [code, setCode] = useState('')
+  const [msg, setMsg] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  async function send() {
+    setErr(null); setBusy(true)
+    try {
+      const { data } = await apiClient.post<{ message: string }>(sendPath, sendBody)
+      setSent(true); setMsg(data?.message ?? 'Code sent.')
+    } catch (e) { setErr(errorMessage(e)) } finally { setBusy(false) }
+  }
+  async function verify() {
+    setErr(null); setBusy(true)
+    try { await apiClient.post(verifyPath, verifyBodyFor(code)); onVerified() } catch (e) { setErr(errorMessage(e)) } finally { setBusy(false) }
+  }
+
+  if (verified) return <Typography variant="body2" sx={{ color: colors.success, fontWeight: 600 }}>✓ Verified</Typography>
+  return (
+    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+      <Button variant="outlined" color="inherit" size="small" onClick={send} disabled={disabled || busy}>{sent ? 'Resend code' : 'Send code'}</Button>
+      {sent && (
+        <>
+          <TextField size="small" label="OTP" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))} sx={{ width: 120 }} />
+          <Button variant="contained" size="small" onClick={verify} disabled={busy || code.length < 4}>Verify</Button>
+        </>
+      )}
+      {msg && <Typography variant="caption" color="text.secondary">{msg} (dev: see server log)</Typography>}
+      {err && <Typography variant="caption" color="error">{err}</Typography>}
+    </Box>
+  )
+}
+
 /**
- * Create any user through the full onboarding: pick the role and the parent it sits under, then the five steps
- * (Personal info + OTP + photo, KYC, Bank, Limits & commission, Agreement). Every account goes in as Pending
- * approval, whoever creates it. Answers are kept in this browser tab while moving between steps.
+ * Create any user through the full onboarding: role + parent, then the five steps — Personal (email + mobile OTP,
+ * DOB, alternate mobile, photo), KYC (Aadhaar name + OTP, PAN name + verify), Bank (IFSC verify), Limits (PAYIN/PAYOUT
+ * velocity + commission) and Agreement. Every account starts Pending approval. Sensitive numbers never leave as more
+ * than the last four; verifications are simulated.
  */
 export function OnboardingPage() {
   const { user } = useAuth()
-  // You can create the roles below you; a Platform Admin is never created this way (it has no KYC/bank/parent).
   const creatableRoles = (user ? CREATABLE[user.role] : []).filter((r) => r !== 'ADMIN')
   const [role, setRole] = useState<Role>(creatableRoles[0] ?? 'RETAILER')
   const [parentId, setParentId] = useState<number | ''>('')
@@ -55,10 +97,13 @@ export function OnboardingPage() {
     return draft.accountCode ? draft : { ...draft, accountCode: suggestCode(creatableRoles[0] ?? 'RETAILER') }
   })
   const [photo, setPhoto] = useState<File | null>(null)
-  const [otp, setOtp] = useState('')
-  const [devOtp, setDevOtp] = useState<string | null>(null)
-  const [sentMsg, setSentMsg] = useState<string | null>(null)
-  const [verified, setVerified] = useState(false)
+  const [mobileVerified, setMobileVerified] = useState(false)
+  const [emailVerified, setEmailVerified] = useState(false)
+  const [aadhaarVerified, setAadhaarVerified] = useState(false)
+  const [panVerified, setPanVerified] = useState(false)
+  const [panMsg, setPanMsg] = useState<string | null>(null)
+  const [ifscVerified, setIfscVerified] = useState(false)
+  const [ifscMsg, setIfscMsg] = useState<string | null>(null)
   const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -66,9 +111,8 @@ export function OnboardingPage() {
 
   const candidates = useApiData(() => api.get<UserRow[]>('/users', { status: 'ACTIVE' }), [])
   const agreementVersion = agreementVersionFor(role)
+  const aadhaarLast4 = d.aadhaarNumber.replace(/\s/g, '').slice(-4)
 
-  // Candidate parents for the chosen role: the signed-in user if its level is allowed, plus active accounts of an
-  // allowed parent level in the user's network.
   const parents = useMemo(() => {
     if (!user) return [] as Array<{ id: number; code: string; name: string; role: Role; you: boolean }>
     const allowed = PARENT_ROLES[role]
@@ -83,8 +127,8 @@ export function OnboardingPage() {
 
   useEffect(() => {
     try {
-      // Only non-sensitive fields are kept in the draft: no KYC or bank numbers.
-      const { kycNumber: _k, accountNumber: _a, confirmAccount: _c, ...safe } = d
+      // Keep only non-sensitive fields in the draft: no Aadhaar/PAN/account numbers.
+      const { aadhaarNumber: _a, panNumber: _p, accountNumber: _n, confirmAccount: _c, ...safe } = d
       sessionStorage.setItem(DRAFT_KEY, JSON.stringify(safe))
     } catch {
       // storage unavailable; the draft lives only in memory
@@ -99,57 +143,71 @@ export function OnboardingPage() {
       !parentId && 'Choose the parent account',
       !/^[A-Za-z0-9_-]{3,40}$/.test(d.accountCode) && 'User ID: 3–40 letters, numbers, - or _',
       !d.fullName.trim() && 'Enter the full name',
-      !/^\+?[0-9]{7,15}$/.test(d.mobile) && 'Enter a valid mobile number',
+      !d.dateOfBirth && 'Enter the date of birth',
       !/^\S+@\S+\.\S+$/.test(d.email) && 'Enter a valid email',
+      !emailVerified && 'Verify the email with OTP',
+      !/^\+?[0-9]{7,15}$/.test(d.mobile) && 'Enter a valid mobile number',
+      !mobileVerified && 'Verify the mobile with OTP',
+      d.alternateMobile.trim() !== '' && !/^\+?[0-9]{7,15}$/.test(d.alternateMobile) && 'Alternate mobile is not valid',
       !d.address.trim() && 'Enter the business address',
       !photo && 'Upload a photo (JPG, PNG or WebP, up to 5 MB)',
-      !verified && 'Verify the mobile number with OTP',
     ].filter(Boolean) as string[],
-    [!(d.kycNumber.replace(/\s/g, '').length >= 4) && 'Enter the document number'].filter(Boolean) as string[],
+    [
+      !d.nameOnAadhaar.trim() && 'Enter the name on Aadhaar',
+      !(aadhaarLast4.length === 4) && 'Enter the 12-digit Aadhaar number',
+      !aadhaarVerified && 'Verify Aadhaar with OTP',
+      !d.nameOnPan.trim() && 'Enter the name on PAN',
+      !/^[A-Za-z]{5}[0-9]{4}[A-Za-z]$/.test(d.panNumber.trim()) && 'Enter a valid PAN (ABCDE1234F)',
+      !panVerified && 'Verify the PAN',
+    ].filter(Boolean) as string[],
     [
       !d.bankAccountHolder.trim() && 'Enter the account holder name',
-      !d.bankName.trim() && 'Enter the bank name',
       !/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(d.bankIfsc) && 'Enter a valid IFSC',
+      !ifscVerified && 'Verify the IFSC',
       !/^[0-9]{9,18}$/.test(d.accountNumber) && 'Account number must be 9–18 digits',
       d.accountNumber !== d.confirmAccount && 'Account numbers do not match',
     ].filter(Boolean) as string[],
-    [Number(d.velocityDaily) < Number(d.velocityPerTransaction) && 'Daily limit must be at least the per-transaction limit'].filter(Boolean) as string[],
+    [
+      Number(d.velocityPayinDaily) < Number(d.velocityPayinPerTxn) && 'PAYIN daily limit must be at least its per-transaction limit',
+      Number(d.velocityPayoutDaily) < Number(d.velocityPayoutPerTxn) && 'PAYOUT daily limit must be at least its per-transaction limit',
+    ].filter(Boolean) as string[],
     [!accepted && 'Accept the agreement'].filter(Boolean) as string[],
   ]
 
-  async function requestOtp() {
-    setError(null)
+  async function verifyPan() {
+    setError(null); setPanMsg(null)
     try {
-      const { data } = await apiClient.post<{ message: string; developmentCode?: string; code?: string }>('/onboarding/distributors/otp/request', { mobile: d.mobile, email: d.email })
-      setSentMsg(data.message)
-      setDevOtp((data as Record<string, string>).developmentCode ?? (data as Record<string, string>).code ?? null)
-    } catch (e) {
-      setError(errorMessage(e))
-    }
+      const { data } = await api.post<{ valid: boolean; registeredName: string | null; reason: string | null }>(
+        '/onboarding/distributors/verify-pan', { pan: d.panNumber.trim().toUpperCase(), name: d.nameOnPan.trim() })
+      if (data.valid) { setPanVerified(true); setPanMsg(`✓ Verified · ${data.registeredName}`) }
+      else { setPanVerified(false); setPanMsg(data.reason) }
+    } catch (e) { setError(errorMessage(e)) }
   }
 
-  async function verifyOtp() {
-    setError(null)
+  async function verifyIfsc() {
+    setError(null); setIfscMsg(null)
     try {
-      await apiClient.post('/onboarding/distributors/otp/verify', { mobile: d.mobile, code: otp })
-      setVerified(true)
-    } catch (e) {
-      setError(errorMessage(e))
-    }
+      const { data } = await api.post<{ valid: boolean; bankName: string | null; branch: string | null; reason: string | null }>(
+        '/onboarding/distributors/verify-ifsc', { ifsc: d.bankIfsc.trim().toUpperCase() })
+      if (data.valid) { setIfscVerified(true); setIfscMsg(`✓ ${data.bankName} · ${data.branch}`); if (!d.bankName.trim()) setD({ ...d, bankName: data.bankName ?? '' }) }
+      else { setIfscVerified(false); setIfscMsg(data.reason) }
+    } catch (e) { setError(errorMessage(e)) }
   }
 
   async function submit() {
     if (!photo) return
-    setBusy(true)
-    setError(null)
+    setBusy(true); setError(null)
     try {
       const body = new FormData()
       body.append('request', new Blob([JSON.stringify({
         role, parentId: role === 'ADMIN' ? null : parentId,
-        accountCode: d.accountCode, fullName: d.fullName, mobile: d.mobile, email: d.email, address: d.address,
-        kycDocumentType: d.kycDocumentType, kycLastFour: d.kycNumber.replace(/\s/g, '').slice(-4),
+        accountCode: d.accountCode, fullName: d.fullName, mobile: d.mobile, alternateMobile: d.alternateMobile.trim(),
+        email: d.email, dateOfBirth: d.dateOfBirth, address: d.address,
+        nameOnAadhaar: d.nameOnAadhaar, aadhaarLastFour: aadhaarLast4,
+        nameOnPan: d.nameOnPan, panLastFour: d.panNumber.replace(/\s/g, '').slice(-4).toUpperCase(),
         bankAccountHolder: d.bankAccountHolder, bankName: d.bankName, bankIfsc: d.bankIfsc.toUpperCase(), bankAccountLastFour: d.accountNumber.slice(-4),
-        velocityPerTransaction: Number(d.velocityPerTransaction), velocityDaily: Number(d.velocityDaily),
+        velocityPayinPerTxn: Number(d.velocityPayinPerTxn), velocityPayinDaily: Number(d.velocityPayinDaily),
+        velocityPayoutPerTxn: Number(d.velocityPayoutPerTxn), velocityPayoutDaily: Number(d.velocityPayoutDaily),
         commissionPayin: Number(d.commissionPayin), commissionPayout: Number(d.commissionPayout), commissionBillPayment: Number(d.commissionBillPayment),
         agreementVersion,
       })], { type: 'application/json' }))
@@ -164,6 +222,12 @@ export function OnboardingPage() {
     }
   }
 
+  function reset() {
+    setDone(null); setD({ ...EMPTY, accountCode: suggestCode(role) }); setStep(0)
+    setMobileVerified(false); setEmailVerified(false); setAadhaarVerified(false); setPanVerified(false); setIfscVerified(false)
+    setAccepted(false); setPhoto(null); setPanMsg(null); setIfscMsg(null)
+  }
+
   if (!user) return null
 
   if (done) {
@@ -176,7 +240,7 @@ export function OnboardingPage() {
             <Alert severity="info">Once approved, they sign in with username <b>{done.username}</b> and temporary password <b>{done.initialPassword}</b>. Share these privately; they won't be shown again.</Alert>
             <Box sx={{ display: 'flex', gap: 1 }}>
               <Button variant="contained" component={RouterLink} to="/approvals">View applications</Button>
-              <Button variant="outlined" color="inherit" onClick={() => { setDone(null); setD({ ...EMPTY, accountCode: suggestCode(role) }); setStep(0); setVerified(false); setAccepted(false); setPhoto(null) }}>Add another</Button>
+              <Button variant="outlined" color="inherit" onClick={reset}>Add another</Button>
             </Box>
           </Box>
         </Section>
@@ -186,7 +250,7 @@ export function OnboardingPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Network · add a user" title={`Onboard a ${ROLE_LABELS[role]}`} subtitle="Every user is created through these steps and starts as Pending approval. KYC and bank numbers are never saved in the draft." />
+      <PageHeader eyebrow="Network · add a user" title={`Onboard a ${ROLE_LABELS[role]}`} subtitle="Every user is created through these steps and starts as Pending approval. KYC and bank numbers are never saved in the draft; verifications are simulated." />
       <Box component="ol" aria-label="Onboarding steps" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1.25 }}>
         {STEPS.map((label, i) => {
           const isDone = i < step && stepProblems[i].length === 0
@@ -217,19 +281,24 @@ export function OnboardingPage() {
             </TextField>
             <TextField label="User ID (also the sign-in username)" value={d.accountCode} onChange={set('accountCode')} placeholder="PP-DT-3400" />
             <TextField label="Full name" value={d.fullName} onChange={set('fullName')} />
-            <TextField label="Email" type="email" value={d.email} onChange={set('email')} />
-            <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
-              <TextField label="Mobile" value={d.mobile} onChange={(e) => { setD({ ...d, mobile: e.target.value }); setVerified(false) }} sx={{ flex: 1 }} helperText={verified ? '✓ Verified' : ' '} />
-              <Button variant="outlined" color="inherit" onClick={requestOtp} disabled={!/^\+?[0-9]{7,15}$/.test(d.mobile) || verified} sx={{ mt: 0.25 }}>Send OTP</Button>
-            </Box>
-            {!verified && devOtp !== null && (
-              <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
-                <TextField label="6-digit OTP" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))} sx={{ width: 160 }} />
-                <Button variant="contained" onClick={verifyOtp} disabled={otp.length !== 6}>Verify</Button>
-                {sentMsg && <Typography variant="body2" color="text.secondary">{sentMsg}</Typography>}
-                {devOtp && <Typography variant="body2" color="text.secondary">Development: the code is <b>{devOtp}</b></Typography>}
+            <TextField label="Date of birth" type="date" value={d.dateOfBirth} onChange={set('dateOfBirth')} slotProps={{ inputLabel: { shrink: true } }} />
+            <TextField label="Alternate mobile (optional)" value={d.alternateMobile} onChange={(e) => setD({ ...d, alternateMobile: e.target.value })} />
+            <Box>
+              <TextField label="Email" type="email" value={d.email} onChange={(e) => { setD({ ...d, email: e.target.value }); setEmailVerified(false) }} fullWidth />
+              <Box sx={{ mt: 0.5 }}>
+                <OtpVerify sendPath="/onboarding/distributors/otp/email/request" sendBody={{ email: d.email }}
+                  verifyPath="/onboarding/distributors/otp/email/verify" verifyBodyFor={(code) => ({ email: d.email, code })}
+                  verified={emailVerified} onVerified={() => setEmailVerified(true)} disabled={!/^\S+@\S+\.\S+$/.test(d.email)} />
               </Box>
-            )}
+            </Box>
+            <Box>
+              <TextField label="Mobile" value={d.mobile} onChange={(e) => { setD({ ...d, mobile: e.target.value }); setMobileVerified(false) }} fullWidth />
+              <Box sx={{ mt: 0.5 }}>
+                <OtpVerify sendPath="/onboarding/distributors/otp/request" sendBody={{ mobile: d.mobile, email: d.email }}
+                  verifyPath="/onboarding/distributors/otp/verify" verifyBodyFor={(code) => ({ mobile: d.mobile, code })}
+                  verified={mobileVerified} onVerified={() => setMobileVerified(true)} disabled={!/^\+?[0-9]{7,15}$/.test(d.mobile)} />
+              </Box>
+            </Box>
             <TextField label="Business address" value={d.address} onChange={set('address')} multiline minRows={2} sx={{ gridColumn: '1 / -1' }} />
             <Box sx={{ gridColumn: '1 / -1' }}>
               <Button variant="outlined" color="inherit" component="label">{photo ? `Photo: ${photo.name}` : 'Upload photo'}<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} /></Button>
@@ -238,29 +307,54 @@ export function OnboardingPage() {
         )}
         {step === 1 && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-            <TextField select label="Document" value={d.kycDocumentType} onChange={set('kycDocumentType')}>
-              {['PAN', 'AADHAAR', 'PASSPORT', 'DRIVING_LICENSE'].map((k) => <MenuItem key={k} value={k}>{k.replace('_', ' ')}</MenuItem>)}
-            </TextField>
-            <TextField label="Document number" value={d.kycNumber} onChange={set('kycNumber')} helperText="Only the last 4 characters are sent and stored." type="password" />
-            <Alert severity="info" sx={{ gridColumn: '1 / -1' }}>Development uses a mock KYC check. A real KYC provider is connected later, behind the same step.</Alert>
+            <Typography variant="body2" sx={{ gridColumn: '1 / -1', fontWeight: 600 }}>Aadhaar</Typography>
+            <TextField label="Name on Aadhaar" value={d.nameOnAadhaar} onChange={set('nameOnAadhaar')} />
+            <TextField label="Aadhaar number" type="password" value={d.aadhaarNumber} onChange={(e) => { setD({ ...d, aadhaarNumber: e.target.value.replace(/\D/g, '').slice(0, 12) }); setAadhaarVerified(false) }} helperText="Only the last 4 digits are sent and stored." />
+            <Box sx={{ gridColumn: '1 / -1' }}>
+              <OtpVerify sendPath="/onboarding/distributors/otp/aadhaar/request" sendBody={{ aadhaarLastFour: aadhaarLast4, mobile: d.mobile, email: d.email }}
+                verifyPath="/onboarding/distributors/otp/aadhaar/verify" verifyBodyFor={(code) => ({ aadhaarLastFour: aadhaarLast4, code })}
+                verified={aadhaarVerified} onVerified={() => setAadhaarVerified(true)} disabled={aadhaarLast4.length !== 4} />
+            </Box>
+            <Typography variant="body2" sx={{ gridColumn: '1 / -1', fontWeight: 600, mt: 1 }}>PAN</Typography>
+            <TextField label="Name on PAN" value={d.nameOnPan} onChange={set('nameOnPan')} />
+            <TextField label="PAN number" value={d.panNumber} onChange={(e) => { setD({ ...d, panNumber: e.target.value.toUpperCase().slice(0, 10) }); setPanVerified(false) }} helperText="Only the last 4 characters are stored." />
+            <Box sx={{ gridColumn: '1 / -1', display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+              {panVerified ? <Typography variant="body2" sx={{ color: colors.success, fontWeight: 600 }}>{panMsg}</Typography>
+                : <><Button variant="outlined" color="inherit" size="small" onClick={verifyPan} disabled={!/^[A-Za-z]{5}[0-9]{4}[A-Za-z]$/.test(d.panNumber.trim())}>Verify PAN</Button>
+                  {panMsg && <Typography variant="caption" color="error">{panMsg}</Typography>}</>}
+            </Box>
+            <Alert severity="info" sx={{ gridColumn: '1 / -1' }}>Development uses mock KYC checks (no real UIDAI/NSDL call). Real providers connect later, behind the same steps.</Alert>
           </Box>
         )}
         {step === 2 && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
             <TextField label="Account holder name" value={d.bankAccountHolder} onChange={set('bankAccountHolder')} />
             <TextField label="Bank name" value={d.bankName} onChange={set('bankName')} />
-            <TextField label="IFSC" value={d.bankIfsc} onChange={(e) => setD({ ...d, bankIfsc: e.target.value.toUpperCase() })} />
+            <Box>
+              <TextField label="IFSC" value={d.bankIfsc} onChange={(e) => { setD({ ...d, bankIfsc: e.target.value.toUpperCase() }); setIfscVerified(false) }} fullWidth />
+              <Box sx={{ mt: 0.5, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                {ifscVerified ? <Typography variant="body2" sx={{ color: colors.success, fontWeight: 600 }}>{ifscMsg}</Typography>
+                  : <><Button variant="outlined" color="inherit" size="small" onClick={verifyIfsc} disabled={!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(d.bankIfsc)}>Verify IFSC</Button>
+                    {ifscMsg && <Typography variant="caption" color="error">{ifscMsg}</Typography>}</>}
+              </Box>
+            </Box>
             <Box />
-            <TextField label="Account number" type="password" value={d.accountNumber} onChange={(e) => setD({ ...d, accountNumber: e.target.value.replace(/\D/g, '') })} />
+            <TextField label="Account number" type="password" value={d.accountNumber} onChange={(e) => setD({ ...d, accountNumber: e.target.value.replace(/\D/g, '') })} helperText="Only the last 4 digits are stored." />
             <TextField label="Confirm account number" value={d.confirmAccount} onChange={(e) => setD({ ...d, confirmAccount: e.target.value.replace(/\D/g, '') })} />
           </Box>
         )}
         {step === 3 && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-            <TextField label="Max per transfer (₹)" type="number" value={d.velocityPerTransaction} onChange={set('velocityPerTransaction')} />
-            <TextField label="Daily transfer limit (₹)" type="number" value={d.velocityDaily} onChange={set('velocityDaily')} />
-            <TextField label="Payout commission (%)" type="number" value={d.commissionPayout} onChange={set('commissionPayout')} helperText="Recorded with the application; live rates come from the commission rules." />
+            <Typography variant="body2" sx={{ gridColumn: '1 / -1', fontWeight: 600 }}>Pay-in limits (add funds / wallet load)</Typography>
+            <TextField label="Pay-in · max per transaction (₹)" type="number" value={d.velocityPayinPerTxn} onChange={set('velocityPayinPerTxn')} />
+            <TextField label="Pay-in · daily limit (₹)" type="number" value={d.velocityPayinDaily} onChange={set('velocityPayinDaily')} />
+            <Typography variant="body2" sx={{ gridColumn: '1 / -1', fontWeight: 600, mt: 1 }}>Pay-out limits (withdrawals / transfers)</Typography>
+            <TextField label="Pay-out · max per transaction (₹)" type="number" value={d.velocityPayoutPerTxn} onChange={set('velocityPayoutPerTxn')} />
+            <TextField label="Pay-out · daily limit (₹)" type="number" value={d.velocityPayoutDaily} onChange={set('velocityPayoutDaily')} />
+            <Typography variant="body2" sx={{ gridColumn: '1 / -1', fontWeight: 600, mt: 1 }}>Commission</Typography>
             <TextField label="Pay-in commission (%)" type="number" value={d.commissionPayin} onChange={set('commissionPayin')} />
+            <TextField label="Pay-out commission (%)" type="number" value={d.commissionPayout} onChange={set('commissionPayout')} />
+            <TextField label="Bill-payment commission (%)" type="number" value={d.commissionBillPayment} onChange={set('commissionBillPayment')} helperText="Recorded with the application; live rates come from the commission rules." />
           </Box>
         )}
         {step === 4 && (

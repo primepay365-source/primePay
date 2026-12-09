@@ -63,9 +63,16 @@ export function ApprovalsPage() {
           </Section>
           <Section title={app.fullName} actions={<StatusChip status={app.status} label={LABEL[app.status]} />} sx={{ flex: '2 1 520px', minWidth: 0 }}>
             <Facts items={[
-              ['User ID', app.accountCode], ['Submitted by', app.submittedBy], ['Mobile (OTP verified)', app.mobile], ['Email', app.email], ['Address', app.address],
-              ['KYC document', `${app.kycDocumentType} ending ${app.kycLastFour}`], ['Bank', `${app.bankName} · ${app.bankIfsc}`], ['Account holder', app.bankAccountHolder],
-              ['Account number', `•••• ${app.bankAccountLastFour}`], ['Max per transfer', money(app.velocityPerTransaction)], ['Daily limit', money(app.velocityDaily)],
+              ['User ID', app.accountCode], ['Submitted by', app.submittedBy],
+              ['Mobile', `${app.mobile}${app.mobileVerified ? ' ✓' : ''}`], ['Alternate mobile', app.alternateMobile || '–'],
+              ['Email', `${app.email}${app.emailVerified ? ' ✓' : ''}`], ['Date of birth', app.dateOfBirth || '–'], ['Address', app.address],
+              ['Aadhaar', `${app.nameOnAadhaar ?? '–'} · ending ${app.aadhaarLastFour ?? '––'}${app.aadhaarVerified ? ' ✓' : ''}`],
+              ['PAN', `${app.nameOnPan ?? '–'} · ending ${app.panLastFour ?? '––'}${app.panVerified ? ' ✓' : ''}`],
+              ['Bank', `${app.bankName} · ${app.bankIfsc}${app.ifscVerified ? ' ✓' : ''}`], ['Account holder', app.bankAccountHolder],
+              ['Account number', `•••• ${app.bankAccountLastFour}`],
+              ['Pay-in limits', `${money(app.velocityPayinPerTxn)} / txn · ${money(app.velocityPayinDaily)} daily`],
+              ['Pay-out limits', `${money(app.velocityPayoutPerTxn)} / txn · ${money(app.velocityPayoutDaily)} daily`],
+              ['Commission', `pay-in ${app.commissionPayin}% · pay-out ${app.commissionPayout}% · bill ${app.commissionBillPayment}%`],
               ['Agreement', `${app.agreementVersion} · accepted ${dateTime(app.agreementAcceptedAt)}`],
             ]} />
             {app.decisionNote && <Alert severity={app.status === 'REJECTED' ? 'error' : 'info'}>Decision note: {app.decisionNote}</Alert>}
