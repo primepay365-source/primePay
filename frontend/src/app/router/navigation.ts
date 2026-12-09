@@ -18,6 +18,7 @@ import QrCode2Outlined from '@mui/icons-material/QrCode2Outlined'
 import PointOfSaleOutlined from '@mui/icons-material/PointOfSaleOutlined'
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined'
 import SupportAgentOutlined from '@mui/icons-material/SupportAgentOutlined'
+import PictureAsPdfOutlined from '@mui/icons-material/PictureAsPdfOutlined'
 import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
 import SpeedOutlined from '@mui/icons-material/SpeedOutlined'
 import TuneOutlined from '@mui/icons-material/TuneOutlined'
@@ -62,6 +63,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'reports', label: 'Reports', path: '/reports', icon: AssessmentOutlined, roles: ROLES },
   { key: 'reconciliation', label: 'Reconciliation', path: '/admin/reconciliation', icon: BalanceOutlined, roles: ['ADMIN'] },
   { key: 'settings', label: 'Admin configuration', path: '/settings', icon: AdminPanelSettingsOutlined, roles: ['ADMIN'] },
+  { key: 'pdf', label: 'PDF generation', path: '/pdf-generation', icon: PictureAsPdfOutlined, roles: NETWORK },
   { key: 'support', label: 'Help & Support', path: '/support', icon: SupportAgentOutlined, roles: ROLES },
   { key: 'notifications', label: 'Notifications', path: '/notifications', icon: NotificationsOutlined, roles: ROLES },
   { key: 'audit', label: 'Audit log', path: '/audit', icon: HistoryOutlined, roles: ['ADMIN'] },

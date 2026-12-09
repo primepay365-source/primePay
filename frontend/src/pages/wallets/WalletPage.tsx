@@ -115,6 +115,7 @@ export function WalletPage() {
             <TextField size="small" select label="Entries" value={direction} onChange={(e) => setDirection(e.target.value)} sx={{ minWidth: 130 }}>
               <MenuItem value="">All</MenuItem><MenuItem value="CR">Credits</MenuItem><MenuItem value="DR">Debits</MenuItem>
             </TextField>
+            <Button variant="outlined" color="inherit" onClick={() => api.download('/wallets/statement.pdf', 'primepay-statement.pdf', { from, to, direction })}>PDF</Button>
             <Button variant="outlined" color="inherit" onClick={() => api.download('/wallets/statement.csv', 'primepay-statement.csv', { from, to, direction })}>CSV</Button>
           </>
         }

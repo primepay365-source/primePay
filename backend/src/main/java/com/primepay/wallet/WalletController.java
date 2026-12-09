@@ -5,6 +5,7 @@ import com.primepay.common.api.ApiResponse;
 import com.primepay.common.error.BusinessException;
 import com.primepay.common.error.ErrorCode;
 import com.primepay.common.web.CsvWriter;
+import com.primepay.common.web.PdfReport;
 import com.primepay.hierarchy.HierarchyService;
 import com.primepay.ledger.LedgerEntry;
 import com.primepay.ledger.LedgerEntryRepository;
@@ -133,6 +134,32 @@ public class WalletController {
         statementRows(accountId, from, to, direction).forEach(r -> csv.row(r.createdAt(), r.reference(), r.description(),
                 "DR".equals(r.direction()) ? r.amount() : null, "CR".equals(r.direction()) ? r.amount() : null, r.balanceAfter()));
         return csv.download("primepay-statement.csv");
+    }
+
+    @GetMapping(value = "/wallets/statement.pdf", produces = org.springframework.http.MediaType.APPLICATION_PDF_VALUE)
+    @Transactional
+    public org.springframework.http.ResponseEntity<byte[]> statementPdf(@RequestParam(required = false) Long accountId,
+                                                                        @RequestParam(required = false) LocalDate from,
+                                                                        @RequestParam(required = false) LocalDate to,
+                                                                        @RequestParam(required = false) String direction) {
+        AgentAccount actor = currentActor.require();
+        AgentAccount target = accountId == null ? actor : hierarchy.requireInScope(actor, accountId);
+        WalletSummary s = summary(target);
+        var fmt = java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm");
+        List<String[]> rows = statementRows(accountId, from, to, direction).stream()
+                .map(r -> new String[]{fmt.format(r.createdAt()), r.reference(), r.description(),
+                        "DR".equals(r.direction()) ? r.amount().toPlainString() : "",
+                        "CR".equals(r.direction()) ? r.amount().toPlainString() : "",
+                        r.balanceAfter().toPlainString()})
+                .toList();
+        PdfReport pdf = new PdfReport("Funds statement")
+                .meta("Account: " + s.accountCode() + " · wallet " + s.walletCode(),
+                        "Period: " + (from == null ? "all" : from) + " to " + (to == null ? "today" : to),
+                        "Available balance: Rs " + s.availableBalance().toPlainString(),
+                        "Generated: " + fmt.format(java.time.OffsetDateTime.now()))
+                .table(new String[]{"Date", "Reference", "Description", "Debit (Rs)", "Credit (Rs)", "Balance (Rs)"}, rows)
+                .note("Development build — figures are simulated. Not a tax document.");
+        return pdf.download("primepay-statement.pdf");
     }
 
     public record BalancePoint(LocalDate date, BigDecimal closingBalance) {

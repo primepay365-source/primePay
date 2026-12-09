@@ -18,6 +18,7 @@ import { AuditLogPage } from '../../pages/settings/AuditLogPage'
 import { LimitsPage } from '../../pages/settings/LimitsPage'
 import { NotificationsPage } from '../../pages/settings/NotificationsPage'
 import { ReconciliationPage } from '../../pages/settings/ReconciliationPage'
+import { PdfGenerationPage } from '../../pages/settings/PdfGenerationPage'
 import { SupportPage } from '../../pages/settings/SupportPage'
 import { AddFundsPage } from '../../pages/services/AddFundsPage'
 import { BillPaymentPage } from '../../pages/services/BillPaymentPage'
@@ -66,6 +67,7 @@ export function AppRoutes() {
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/admin/reconciliation" element={only('reconciliation', <ReconciliationPage />)} />
         <Route path="/settings" element={only('settings', <AdminConfigPage />)} />
+        <Route path="/pdf-generation" element={only('pdf', <PdfGenerationPage />)} />
         <Route path="/support" element={only('support', <SupportPage />)} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/audit" element={only('audit', <AuditLogPage />)} />
