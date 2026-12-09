@@ -46,7 +46,10 @@ public class FundRequestService {
     }
 
     @Transactional
-    public FundRequestView create(AgentAccount requester, BigDecimal rawAmount, String note) {
+    public FundRequestView create(AgentAccount actor, BigDecimal rawAmount, String note) {
+        // Re-fetch so the parent relation is loaded within this transaction (the caller's entity may be detached).
+        AgentAccount requester = accounts.findById(actor.getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Account not found."));
         if (requester.getRole() == AccountRole.ADMIN) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, "Platform Admin accounts don't request funds.");
         }
