@@ -1,7 +1,7 @@
 package com.primepay.support;
 
-import com.primepay.auth.otp.OtpChannel;
-import com.primepay.auth.otp.OtpSender;
+import com.primepay.model.OtpChannel;
+import com.primepay.service.OtpSender;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
