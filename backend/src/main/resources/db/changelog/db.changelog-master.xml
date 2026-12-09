@@ -247,4 +247,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 030: scripts/030-create-support-tickets-table.sql (Help & Support tickets) -->
+    <changeSet id="030" author="primepay">
+        <sqlFile path="scripts/030-create-support-tickets-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/030-create-support-tickets-table-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

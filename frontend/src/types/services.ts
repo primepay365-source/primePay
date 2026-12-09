@@ -13,6 +13,13 @@ export interface TeamRow {
 export interface TeamSummary { totalAccounts: number; activeAccounts: number; superDistributors: number; masterDistributors: number; distributors: number; retailers: number }
 export interface TeamBusiness { summary: TeamSummary; rows: TeamRow[] }
 
+export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'
+export interface SupportTicket {
+  id: number; ticketRef: string; subject: string; message: string; status: TicketStatus
+  adminNote: string | null; raiserCode: string | null; raiserName: string | null; transactionId: number | null
+  createdAt: string; updatedAt: string
+}
+
 export interface FetchedBill {
   fetchRef: string
   billerId: number
