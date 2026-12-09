@@ -14,6 +14,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "POS collection")
 @RestController
 @RequestMapping("/api/v1/pos")
+@ConditionalOnProperty(name = "app.services.pos.enabled", havingValue = "true")
 public class PosController {
     private final AddFundsService service;
     private final CurrentActor currentActor;

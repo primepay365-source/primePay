@@ -22,7 +22,6 @@ import { PdfGenerationPage } from '../../pages/settings/PdfGenerationPage'
 import { SupportPage } from '../../pages/settings/SupportPage'
 import { AddFundsPage } from '../../pages/services/AddFundsPage'
 import { BillPaymentPage } from '../../pages/services/BillPaymentPage'
-import { PosPage } from '../../pages/services/PosPage'
 import { QrPage } from '../../pages/services/QrPage'
 import { WithdrawPage } from '../../pages/services/WithdrawPage'
 import { TransactionDetailPage } from '../../pages/transactions/TransactionDetailPage'
@@ -54,7 +53,6 @@ export function AppRoutes() {
         <Route path="/wallet/transfer" element={<Navigate to="/add-funds" replace />} />
         <Route path="/bills" element={only('bills', <BillPaymentPage />)} />
         <Route path="/qr" element={only('qr', <QrPage />)} />
-        <Route path="/pos" element={only('pos', <PosPage />)} />
         <Route path="/add-funds" element={only('addFunds', <AddFundsPage />)} />
         <Route path="/withdraw" element={only('withdraw', <WithdrawPage />)} />
         <Route path="/payout" element={<Navigate to="/withdraw" replace />} />

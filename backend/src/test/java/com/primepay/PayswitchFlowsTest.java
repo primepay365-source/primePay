@@ -86,6 +86,11 @@ class PayswitchFlowsTest {
     }
 
     @Test
+    void posCollectionApiIsDisabledByDefault() throws Exception {
+        call(get("/api/v1/pos"), rt, 404);
+    }
+
+    @Test
     void addFundsOutsideCategoryLimitIsRefused() throws Exception {
         JsonNode r = call(post("/api/v1/add-funds/sessions").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"categoryCode\":\"TRAVEL\",\"cardNetwork\":\"VISA\",\"cardHolder\":\"Priya Nair\",\"amount\":60000}"), rt, 422);
