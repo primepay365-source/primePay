@@ -15,6 +15,7 @@ import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined'
 import PercentOutlined from '@mui/icons-material/PercentOutlined'
 import PersonAddAltOutlined from '@mui/icons-material/PersonAddAltOutlined'
 import QrCode2Outlined from '@mui/icons-material/QrCode2Outlined'
+import PhonelinkRingOutlined from '@mui/icons-material/PhonelinkRingOutlined'
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined'
 import SupportAgentOutlined from '@mui/icons-material/SupportAgentOutlined'
 import PictureAsPdfOutlined from '@mui/icons-material/PictureAsPdfOutlined'
@@ -47,6 +48,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // Create any user through the full onboarding wizard; every creator role (not Retailer) can reach it.
   { key: 'onboarding', label: 'Add user', path: '/distributors/onboard', icon: PersonAddAltOutlined, roles: NETWORK },
   { key: 'bills', label: 'Bill payments', path: '/bills', icon: CreditCardOutlined, roles: BUSINESS },
+  { key: 'recharge', label: 'Recharge', path: '/recharge', icon: PhonelinkRingOutlined, roles: BUSINESS },
   { key: 'qr', label: 'Collect by QR', path: '/qr', icon: QrCode2Outlined, roles: BUSINESS },
   { key: 'addFunds', label: 'Add funds', path: '/add-funds', icon: AddCardOutlined, roles: BUSINESS },
   { key: 'withdraw', label: 'Withdraw funds', path: '/withdraw', icon: PaymentsOutlined, roles: BUSINESS },

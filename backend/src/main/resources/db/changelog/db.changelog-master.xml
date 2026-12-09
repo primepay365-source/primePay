@@ -255,4 +255,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 031: scripts/031-recharge-operators.sql (recharge operators on the bill-payment engine) -->
+    <changeSet id="031" author="primepay">
+        <sqlFile path="scripts/031-recharge-operators.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/031-recharge-operators-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

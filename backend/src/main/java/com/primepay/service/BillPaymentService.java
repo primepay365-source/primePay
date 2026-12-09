@@ -87,15 +87,28 @@ public class BillPaymentService {
                                   java.time.LocalDate dueDate, BigDecimal charge, OffsetDateTime expiresAt) {
     }
 
-    /** Distinct enabled bill-payment categories, for the category picker. */
+    /** Distinct enabled bill-payment categories (service_type = BILL), for the category picker. */
     @Transactional(readOnly = true)
     public List<CategoryView> categories() {
-        return billers.findDistinctEnabledCategories().stream().map(c -> new CategoryView(c, categoryLabel(c))).toList();
+        return billers.findDistinctEnabledCategoriesByServiceType("BILL").stream().map(c -> new CategoryView(c, categoryLabel(c))).toList();
     }
 
     @Transactional(readOnly = true)
     public List<BillerView> billers(String category) {
-        return billers.findByCategoryAndEnabledTrueOrderByNameAsc(category).stream()
+        return billers.findByCategoryAndServiceTypeAndEnabledTrueOrderByNameAsc(category, "BILL").stream()
+                .map(b -> new BillerView(b.getId(), b.getCategory(), b.getBillerCode(), b.getName(), b.isEnabled(),
+                        b.getCustomerFieldLabel(), b.getCustomerFieldHint(), b.getFeeAmount())).toList();
+    }
+
+    /** Distinct enabled recharge categories (service_type = RECHARGE: prepaid mobile, DTH, data card). */
+    @Transactional(readOnly = true)
+    public List<CategoryView> rechargeCategories() {
+        return billers.findDistinctEnabledCategoriesByServiceType("RECHARGE").stream().map(c -> new CategoryView(c, categoryLabel(c))).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<BillerView> rechargeBillers(String category) {
+        return billers.findByCategoryAndServiceTypeAndEnabledTrueOrderByNameAsc(category, "RECHARGE").stream()
                 .map(b -> new BillerView(b.getId(), b.getCategory(), b.getBillerCode(), b.getName(), b.isEnabled(),
                         b.getCustomerFieldLabel(), b.getCustomerFieldHint(), b.getFeeAmount())).toList();
     }
@@ -207,13 +220,69 @@ public class BillPaymentService {
         return txn;
     }
 
-    /** Status enquiry for a PENDING bill payment (retailer who made it, or Platform Admin). */
+    /**
+     * Recharge (prepaid mobile, DTH, data card). Unlike a bill there is no amount to fetch: the customer enters a
+     * number and chooses the amount. The number is validated against the accepted test records (an unknown number
+     * is an error, never a random success) and the record's pay_outcome drives the simulated result. The amount +
+     * any charge are debited on send; FAILED refunds; PENDING stays debited until a recheck settles it. Same
+     * commission as a bill payment (the payer earns none).
+     */
+    @Transactional
+    public FinancialTransaction rechargePay(AgentAccount actor, Long billerId, String number, BigDecimal rawAmount, String idempotencyKey) {
+        AgentAccount retailer = accounts.findById(actor.getId()).orElseThrow();
+        requireRetailer(retailer);
+        BigDecimal amount = Money.of(rawAmount);
+        ServiceDefinition service = services.requireEnabled(ServiceDefinition.BILL_PAYMENT);
+        Biller biller = billers.findById(billerId).filter(Biller::isEnabled).filter(b -> "RECHARGE".equals(b.getServiceType()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Choose an operator from the list."));
+        String num = number == null ? "" : number.trim();
+        String fieldName = biller.getCustomerFieldLabel() == null ? "number" : biller.getCustomerFieldLabel().toLowerCase();
+        BillTestRecord record = testRecords.findByBillerIdAndConsumerNumber(biller.getId(), num)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND,
+                        "No account found for " + fieldName + " " + num + " at " + biller.getName() + ". Check the " + fieldName + " and try again."));
+        BigDecimal fee = billFee(biller, service);
+        String target = biller.getName() + " · " + num;
+
+        Map<Long, Wallet> locked = lockChain(retailer);
+        Wallet wallet = locked.get(walletService.getOrCreate(retailer).getId());
+        String hash = TransactionRecorder.hash("RECHARGE", num, amount);
+        Optional<FinancialTransaction> replay = recorder.findReplay(retailer.getId(), idempotencyKey, hash);
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+        limits.check(retailer, ServiceDefinition.BILL_PAYMENT, amount);
+        if (wallet.getAvailableBalance().compareTo(amount.add(fee)) < 0) {
+            throw new BusinessException(ErrorCode.INSUFFICIENT_BALANCE, "This recharge needs " + Money.format(amount.add(fee))
+                    + (fee.signum() > 0 ? " including the " + Money.format(fee) + " charge" : "") + ", but your main wallet has " + Money.format(wallet.getAvailableBalance()) + ".");
+        }
+
+        FinancialTransaction txn = recorder.create(TxnType.RECHARGE, ServiceDefinition.BILL_PAYMENT, retailer.getId(), amount, fee,
+                idempotencyKey, hash, "Recharge requested; limits and balance checked");
+        txn.setSourceAccountId(retailer.getId());
+        txn.setBillerName(biller.getName());
+        txn.setCustomerName(record.getCustomerName());
+        txn.setRemarks(target);
+        ledger.debit(wallet, txn, amount, "RECHARGE", "Recharge " + target);
+        if (fee.signum() > 0) {
+            ledger.debit(wallet, txn, fee, "FEE", "Recharge charge");
+        }
+        recorder.move(txn, TxnStatus.PENDING, "Wallet debited; sent to operator (simulated)", retailer.getId());
+
+        BillPaymentProvider.PaymentResult result = simulatedResult(record.getPayOutcome());
+        txn.setExternalRef(result.providerRef());
+        settle(txn, retailer, wallet, result, "Recharge");
+        audit.record(retailer, "RECHARGE", "TRANSACTION", txn.getReferenceNo(), "status=" + txn.getStatus() + " amount=" + amount.toPlainString(),
+                txn.getStatus() == TxnStatus.FAILED ? AuditService.FAILED : AuditService.SUCCESS);
+        return txn;
+    }
+
+    /** Status enquiry for a PENDING bill payment or recharge (the account that made it, or Platform Admin). */
     @Transactional
     public FinancialTransaction recheck(AgentAccount actor, Long txnId) {
         FinancialTransaction txn = transactions.findById(txnId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Transaction not found."));
-        if (txn.getType() != TxnType.BILL_PAYMENT) {
-            throw new BusinessException(ErrorCode.INVALID_STATE, "Only bill payments can be rechecked.");
+        if (txn.getType() != TxnType.BILL_PAYMENT && txn.getType() != TxnType.RECHARGE) {
+            throw new BusinessException(ErrorCode.INVALID_STATE, "Only bill payments and recharges can be rechecked.");
         }
         if (actor.getRole() != AccountRole.ADMIN && !txn.getInitiatorAccountId().equals(actor.getId())) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "Transaction not found.");
@@ -224,33 +293,40 @@ public class BillPaymentService {
         AgentAccount retailer = accounts.findById(txn.getInitiatorAccountId()).orElseThrow();
         Map<Long, Wallet> locked = lockChain(retailer);
         Wallet wallet = locked.get(walletService.getOrCreate(retailer).getId());
-        settle(txn, retailer, wallet, provider.status(txn.getExternalRef()));
-        audit.record(actor, "BILL_PAYMENT_RECHECK", "TRANSACTION", txn.getReferenceNo(), "status=" + txn.getStatus());
+        String noun = txn.getType() == TxnType.RECHARGE ? "Recharge" : "Bill payment";
+        settle(txn, retailer, wallet, provider.status(txn.getExternalRef()), noun);
+        audit.record(actor, (txn.getType() == TxnType.RECHARGE ? "RECHARGE" : "BILL_PAYMENT") + "_RECHECK", "TRANSACTION", txn.getReferenceNo(), "status=" + txn.getStatus());
         return txn;
     }
 
     private void settle(FinancialTransaction txn, AgentAccount retailer, Wallet wallet, BillPaymentProvider.PaymentResult result) {
+        settle(txn, retailer, wallet, result, "Bill payment");
+    }
+
+    /** noun is "Bill payment" or "Recharge": shared settlement with service-appropriate notification wording. */
+    private void settle(FinancialTransaction txn, AgentAccount retailer, Wallet wallet, BillPaymentProvider.PaymentResult result, String noun) {
+        boolean recharge = "Recharge".equals(noun);
         switch (result.status()) {
             case "SUCCESS" -> {
-                recorder.move(txn, TxnStatus.SUCCESS, "Biller confirmed payment · ref " + result.providerRef(), null);
-                // The account that pays the bill never earns commission on its own payment: only the platform
+                recorder.move(txn, TxnStatus.SUCCESS, (recharge ? "Operator" : "Biller") + " confirmed payment · ref " + result.providerRef(), null);
+                // The account that pays never earns commission on its own transaction: only the platform
                 // (and any upline whose level the service's rule rewards) is paid. uplinesOnly excludes the payer.
                 commission.distribute(txn, retailer, true);
-                notifications.notify(retailer.getId(), NotificationService.MONEY, "Bill paid",
-                        Money.format(txn.getAmount()) + " paid to " + txn.getBillerName()
+                notifications.notify(retailer.getId(), NotificationService.MONEY, recharge ? "Recharge successful" : "Bill paid",
+                        Money.format(txn.getAmount()) + (recharge ? " recharge to " : " paid to ") + txn.getBillerName()
                                 + (txn.getCardLast4() != null ? " card ••" + txn.getCardLast4() : "") + ". Ref " + txn.getReferenceNo() + ".",
                         "/transactions/" + txn.getId());
             }
             case "FAILED" -> {
                 txn.setFailureReason(result.reason());
-                ledger.credit(wallet, txn, txn.totalDebit(), "BILL_REFUND", "Refund: " + result.reason());
+                ledger.credit(wallet, txn, txn.totalDebit(), recharge ? "REFUND" : "BILL_REFUND", "Refund: " + result.reason());
                 recorder.move(txn, TxnStatus.FAILED, result.reason() + "; amount and charge refunded", null);
-                notifications.notify(retailer.getId(), NotificationService.MONEY, "Bill payment failed",
+                notifications.notify(retailer.getId(), NotificationService.MONEY, noun + " failed",
                         Money.format(txn.getAmount()) + " to " + txn.getBillerName() + " failed: " + result.reason()
                                 + ". " + Money.format(txn.totalDebit()) + " was refunded to your main wallet.", "/transactions/" + txn.getId());
             }
-            default -> notifications.notify(retailer.getId(), NotificationService.MONEY, "Bill payment pending",
-                    Money.format(txn.getAmount()) + " to " + txn.getBillerName() + " is awaiting the biller's confirmation. Recheck it from the transaction page.",
+            default -> notifications.notify(retailer.getId(), NotificationService.MONEY, noun + " pending",
+                    Money.format(txn.getAmount()) + " to " + txn.getBillerName() + " is awaiting confirmation. Recheck it from the transaction page.",
                     "/transactions/" + txn.getId());
         }
     }

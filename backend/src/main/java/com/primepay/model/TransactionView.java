@@ -32,7 +32,8 @@ public record TransactionView(Long id, String referenceNo, TxnType type, String 
                 : t.getType() == TxnType.ADD_FUNDS ? ("UPI".equals(t.getPayoutMode()) ? "UPI" : t.getCardNetwork() + " card ••" + t.getCardLast4())
                 : t.getType() == TxnType.COMMISSION ? "Platform" : null) : from.getAccountCode();
         String toCode = to == null ? (t.getType() == TxnType.PAYOUT ? "Bank a/c ••" + t.getBeneficiaryAccountLast4()
-                : t.getType() == TxnType.BILL_PAYMENT ? t.getBillerName() + " ••" + t.getCardLast4()
+                : t.getType() == TxnType.BILL_PAYMENT ? t.getBillerName() + (t.getCardLast4() != null ? " ••" + t.getCardLast4() : "")
+                : t.getType() == TxnType.RECHARGE ? t.getBillerName()
                 : t.getType() == TxnType.COMMISSION ? "Network shares" : null) : to.getAccountCode();
         return new TransactionView(t.getId(), t.getReferenceNo(), t.getType(), t.getType().label(), t.getStatus(), t.getServiceCode(),
                 t.getAmount(), t.getFee(), initiator == null ? null : initiator.getAccountCode(), fromCode,
