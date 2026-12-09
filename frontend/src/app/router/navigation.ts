@@ -12,6 +12,7 @@ import GroupsOutlined from '@mui/icons-material/GroupsOutlined'
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined'
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined'
 import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined'
+import SwapHorizOutlined from '@mui/icons-material/SwapHorizOutlined'
 import PercentOutlined from '@mui/icons-material/PercentOutlined'
 import PersonAddAltOutlined from '@mui/icons-material/PersonAddAltOutlined'
 import QrCode2Outlined from '@mui/icons-material/QrCode2Outlined'
@@ -52,6 +53,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'qr', label: 'Collect by QR', path: '/qr', icon: QrCode2Outlined, roles: BUSINESS },
   { key: 'addFunds', label: 'Add funds', path: '/add-funds', icon: AddCardOutlined, roles: BUSINESS },
   { key: 'withdraw', label: 'Withdraw funds', path: '/withdraw', icon: PaymentsOutlined, roles: BUSINESS },
+  { key: 'fundRequests', label: 'Fund requests', path: '/fund-requests', icon: SwapHorizOutlined, roles: BUSINESS },
   { key: 'wallet', label: 'Main wallet', path: '/wallet', icon: AccountBalanceWalletOutlined, roles: BUSINESS },
   { key: 'transactions', label: 'Transactions', path: '/transactions', icon: ReceiptLongOutlined, roles: ROLES },
   { key: 'adjustments', label: 'Adjustments', path: '/admin/adjustments', icon: TuneOutlined, roles: ['ADMIN'] },

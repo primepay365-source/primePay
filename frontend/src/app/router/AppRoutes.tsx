@@ -29,6 +29,7 @@ import { TransactionDetailPage } from '../../pages/transactions/TransactionDetai
 import { TransactionsPage } from '../../pages/transactions/TransactionsPage'
 import { UserDetailPage } from '../../pages/users/UserDetailPage'
 import { UsersPage } from '../../pages/users/UsersPage'
+import { FundRequestsPage } from '../../pages/wallets/FundRequestsPage'
 import { WalletPage } from '../../pages/wallets/WalletPage'
 import { RedirectIfAuthenticated, RequireAuth, RequireRole } from './guards'
 import { rolesFor } from './navigation'
@@ -57,6 +58,7 @@ export function AppRoutes() {
         <Route path="/qr" element={only('qr', <QrPage />)} />
         <Route path="/add-funds" element={only('addFunds', <AddFundsPage />)} />
         <Route path="/withdraw" element={only('withdraw', <WithdrawPage />)} />
+        <Route path="/fund-requests" element={only('fundRequests', <FundRequestsPage />)} />
         <Route path="/payout" element={<Navigate to="/withdraw" replace />} />
         <Route path="/transactions" element={<TransactionsPage />} />
         <Route path="/transactions/:id" element={<TransactionDetailPage />} />

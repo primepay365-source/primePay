@@ -79,6 +79,70 @@ public class TransferService {
         return txn;
     }
 
+    public record Recipient(Long id, String accountCode, String displayName, String role) {
+    }
+
+    /** The accounts directly below the actor — the only ones it can transfer to. */
+    @Transactional(readOnly = true)
+    public List<Recipient> directChildren(AgentAccount parent) {
+        if (parent.getRole() == AccountRole.ADMIN) {
+            return List.of();
+        }
+        return accounts.findByParent_IdIn(List.of(parent.getId())).stream()
+                .map(c -> new Recipient(c.getId(), c.getAccountCode(), c.getDisplayName(), c.getRole().name()))
+                .toList();
+    }
+
+    /**
+     * Direct wallet-to-wallet transfer from a parent to the account immediately below it: the parent's main
+     * wallet is debited and the child's credited as one transaction (two ledger lines). Authorised only for a
+     * direct child, balance-checked and idempotent. No commission (money just moves down the chain).
+     */
+    @Transactional
+    public FinancialTransaction transferToChild(AgentAccount parent, Long childId, BigDecimal rawAmount, String idempotencyKey) {
+        BigDecimal amount = Money.of(rawAmount);
+        if (parent.getRole() == AccountRole.ADMIN) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "Platform Admin accounts don't hold a wallet to transfer from.");
+        }
+        if (amount.signum() <= 0) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "Enter an amount greater than zero.");
+        }
+        AgentAccount child = accounts.findById(childId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "Account not found."));
+        if (child.getParent() == null || !child.getParent().getId().equals(parent.getId())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "You can only transfer to an account directly below you.");
+        }
+        Wallet parentWallet0 = walletService.getOrCreate(parent);
+        Wallet childWallet0 = walletService.getOrCreate(child);
+        Map<Long, Wallet> locked = walletService.lockAll(List.of(parentWallet0, childWallet0));
+        Wallet parentWallet = locked.get(parentWallet0.getId());
+        Wallet childWallet = locked.get(childWallet0.getId());
+        String hash = TransactionRecorder.hash("TRANSFER", parent.getId(), child.getId(), amount);
+        Optional<FinancialTransaction> replay = recorder.findReplay(parent.getId(), idempotencyKey, hash);
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+        if (parentWallet.getAvailableBalance().compareTo(amount) < 0) {
+            throw new BusinessException(ErrorCode.INSUFFICIENT_BALANCE, "This transfer needs " + Money.format(amount)
+                    + ", but your main wallet has " + Money.format(parentWallet.getAvailableBalance()) + ".");
+        }
+        FinancialTransaction txn = recorder.create(TxnType.WALLET_TRANSFER, ServiceDefinition.WALLET_TRANSFER, parent.getId(), amount,
+                BigDecimal.ZERO, idempotencyKey, hash, "Transfer to " + child.getAccountCode());
+        txn.setSourceAccountId(parent.getId());
+        txn.setTargetAccountId(child.getId());
+        txn.setRemarks("Transfer to " + child.getDisplayName() + " (" + child.getAccountCode() + ")");
+        ledger.debit(parentWallet, txn, amount, "TRANSFER", "Transfer to " + child.getAccountCode());
+        ledger.credit(childWallet, txn, amount, "TRANSFER", "Transfer from " + parent.getAccountCode());
+        recorder.move(txn, TxnStatus.SUCCESS, "Wallet transfer completed", parent.getId());
+        notifications.notify(parent.getId(), NotificationService.MONEY, "Funds transferred",
+                Money.format(amount) + " sent to " + child.getDisplayName() + " (" + txn.getReferenceNo() + ").", "/wallet");
+        notifications.notify(child.getId(), NotificationService.MONEY, "Wallet credited",
+                Money.format(amount) + " received from " + parent.getDisplayName() + " (" + txn.getReferenceNo() + ").", "/wallet");
+        audit.record(parent, "WALLET_TRANSFER", "TRANSACTION", txn.getReferenceNo(),
+                "to=" + child.getAccountCode() + " amount=" + amount.toPlainString());
+        return txn;
+    }
+
     @Transactional
     public FinancialTransaction decideLoad(AgentAccount admin, Long txnId, boolean approve, String note) {
         if (admin.getRole() != AccountRole.ADMIN) {

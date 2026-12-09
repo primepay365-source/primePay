@@ -37,6 +37,15 @@ export interface FetchedBill {
 
 export interface GatewayCategory { id: number; code: string; name: string; minAmount: number; maxAmount: number; chargePercent: number; enabled: boolean }
 
+export type FundRequestStatus = 'OPEN' | 'APPROVED' | 'REJECTED'
+export interface FundRequest {
+  id: number; requestRef: string; amount: number; status: FundRequestStatus; note: string | null; decisionNote: string | null
+  transactionId: number | null; transactionRef: string | null
+  requesterCode: string | null; requesterName: string | null; approverCode: string | null; approverName: string | null
+  createdAt: string; updatedAt: string
+}
+export interface TransferRecipient { id: number; accountCode: string; displayName: string; role: string }
+
 export type CardNetwork = 'VISA' | 'MASTERCARD' | 'RUPAY'
 
 export interface PaymentSession {
