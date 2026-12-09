@@ -40,7 +40,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Dashboards, reports and reconciliation computed from Oracle data and always limited to the caller's hierarchy. */
+/** Dashboards, reports and reconciliation computed from the database and always limited to the caller's hierarchy. */
 @Service
 public class ReportService {
     private static final Set<TxnType> BUSINESS = EnumSet.of(TxnType.PAYOUT, TxnType.BILL_PAYMENT, TxnType.ADD_FUNDS, TxnType.WALLET_TRANSFER, TxnType.WALLET_LOAD);

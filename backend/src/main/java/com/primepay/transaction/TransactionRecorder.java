@@ -48,8 +48,8 @@ public class TransactionRecorder {
     @Transactional(propagation = Propagation.MANDATORY)
     public FinancialTransaction create(TxnType type, String serviceCode, Long initiatorId, BigDecimal amount, BigDecimal fee,
                                        String idempotencyKey, String requestHash, String note) {
-        // System-created rows (commission, reversal, adjustment) get their own key: Oracle treats (account, NULL)
-        // pairs in a composite unique index as duplicates, so a NULL key would block the second such row.
+        // System-created rows (commission, reversal, adjustment) get their own synthetic key so the idempotency-key
+        // unique constraint never sees a NULL (its handling of NULLs varies by database); each such row stays unique.
         String key = idempotencyKey != null ? idempotencyKey : "SYS-" + java.util.UUID.randomUUID();
         FinancialTransaction txn = transactions.save(new FinancialTransaction(references.next(type.prefix()), type, serviceCode,
                 initiatorId, amount, fee, key, requestHash));

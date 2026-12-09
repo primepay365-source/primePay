@@ -16,10 +16,10 @@ public class ReferenceGenerator {
     private final String sequenceQuery;
 
     public ReferenceGenerator(EntityManager entityManager, @Value("${app.business-timezone:Asia/Kolkata}") String zone,
-                              @Value("${app.reference.sequence-query:select pp_txn_ref_seq.nextval from dual}") String sequenceQuery) {
+                              @Value("${app.reference.sequence-query:select nextval('pp_txn_ref_seq')}") String sequenceQuery) {
         this.entityManager = entityManager;
         this.businessZone = ZoneId.of(zone);
-        this.sequenceQuery = sequenceQuery; // Oracle by default; PostgreSQL overrides to select nextval('pp_txn_ref_seq')
+        this.sequenceQuery = sequenceQuery; // PostgreSQL sequence: select nextval('pp_txn_ref_seq')
     }
 
     public String next(String prefix) {

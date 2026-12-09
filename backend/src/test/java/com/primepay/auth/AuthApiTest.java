@@ -20,7 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** Two-step sign-in (email or mobile + password, then a one-time code) and the auth API envelope. Runs on Oracle. */
+/** Two-step sign-in (email or mobile + password, then a one-time code) and the auth API envelope. Runs on PostgreSQL. */
 @SpringBootTest(properties = {
         "app.dev.bootstrap.username=admin@primepay.local",
         "app.dev.bootstrap.password=Test-Only-Admin-Pass-42",

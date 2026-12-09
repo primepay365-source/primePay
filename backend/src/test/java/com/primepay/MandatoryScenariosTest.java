@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 /**
  * The 18 mandatory business scenarios from the requirements, end to end through the HTTP API
- * (security, validation, services, ledger and database). Runs on Oracle Database (the PRIMEPAY_TEST schema).
+ * (security, validation, services, ledger and database). Runs on PostgreSQL (a dedicated test database).
  */
 @SpringBootTest(properties = {
         "app.dev.bootstrap.username=admin@primepay.local",

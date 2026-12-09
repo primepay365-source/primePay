@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  PrimePay database migrations (Oracle Database): one changelog, one change set per SQL script.
-  Flow: db.changelog-master.xml -> change set NNN -> scripts/NNN-name.sql -> Oracle.
+  PrimePay database migrations (PostgreSQL): one changelog, one change set per SQL script.
+  Flow: db.changelog-master.xml -> change set NNN -> scripts/NNN-name.sql -> PostgreSQL.
   All SQL (tables, indexes, seed rows) lives in scripts/; rollbacks in scripts/rollback/. Liquibase records each
   change set in DATABASECHANGELOG and serialises runs with DATABASECHANGELOGLOCK.
 

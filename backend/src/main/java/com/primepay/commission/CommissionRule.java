@@ -47,7 +47,7 @@ public class CommissionRule {
     @Column(name = "slab_to", precision = 19, scale = 2)
     private BigDecimal slabTo;
 
-    /** Date-only; stored as an Oracle TIMESTAMP column. */
+    /** Date-only; stored as a TIMESTAMP column. */
     @JdbcTypeCode(SqlTypes.TIMESTAMP)
     @Column(name = "effective_from", nullable = false)
     private LocalDate effectiveFrom;

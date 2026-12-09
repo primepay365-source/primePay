@@ -11,7 +11,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-/** The per-account cap on sign-ins that reach the code step (protects inboxes and SMS spend). Runs on Oracle. */
+/** The per-account cap on sign-ins that reach the code step (protects inboxes and SMS spend). Runs on PostgreSQL. */
 @SpringBootTest(properties = {
         "app.dev.bootstrap.username=admin@primepay.local",
         "app.dev.bootstrap.password=Rate-Limit-Admin-Pass-7",
