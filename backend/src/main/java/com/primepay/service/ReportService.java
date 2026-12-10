@@ -127,23 +127,29 @@ public class ReportService {
             Wallet wallet = wallets.findByAccountIdAndWalletType(actor.getId(), WalletType.MAIN).orElse(null);
             BigDecimal available = wallet == null ? BigDecimal.ZERO : wallet.getAvailableBalance();
             BigDecimal ledgerBalance = wallet == null ? BigDecimal.ZERO : wallet.getLedgerBalance();
+            // Opening balance today: the main wallet balance at 00:00 (business time zone), i.e. the balance
+            // after the last ledger entry before midnight. Lets the user see what they started the day with.
+            LedgerEntry beforeToday = wallet == null ? null : ledger.findFirstByWalletIdAndCreatedAtLessThanOrderByIdDesc(wallet.getId(), dayStart);
+            Kpi openingToday = new Kpi("Opening balance today", beforeToday == null ? BigDecimal.ZERO : beforeToday.getBalanceAfter(),
+                    "money", "Main wallet balance at 12:00 am", null);
+            // Same combined card as the Platform Admin dashboard, for this user's own scope.
+            Kpi statusToday = new Kpi("Success / failed / pending today", null, "text",
+                    count(todayTx, TxnStatus.SUCCESS) + " / " + count(todayTx, TxnStatus.FAILED) + " / " + count(todayTx, TxnStatus.PENDING), null);
             if (actor.getRole() == AccountRole.RETAILER) {
-                long failed = count(todayTx, TxnStatus.FAILED);
                 kpis.add(new Kpi("Main wallet", available, "money", "Available for bill payments and withdrawals", "dark"));
+                kpis.add(openingToday);
                 List<FinancialTransaction> billsToday = ofType(todayTx, TxnType.BILL_PAYMENT);
                 kpis.add(new Kpi("Bill payments today", volume(billsToday), "money", billsToday.size() + " payments · " + count(billsToday, TxnStatus.SUCCESS) + " successful", null));
                 List<FinancialTransaction> addedToday = ofType(todayTx, TxnType.ADD_FUNDS);
                 kpis.add(new Kpi("Funds added today", volume(addedToday), "money", addedToday.size() + " attempts · " + count(addedToday, TxnStatus.SUCCESS) + " successful", null));
                 List<FinancialTransaction> withdrawnToday = ofType(todayTx, TxnType.PAYOUT);
                 kpis.add(new Kpi("Withdrawals today", volume(withdrawnToday), "money", withdrawnToday.size() + " transfers · " + count(withdrawnToday, TxnStatus.SUCCESS) + " successful", null));
-                long pending = count(todayTx, TxnStatus.PENDING);
-                kpis.add(new Kpi("Pending today", BigDecimal.valueOf(pending), "count", pending == 0 ? "None awaiting confirmation" : "Awaiting biller or bank confirmation", null));
+                kpis.add(statusToday);
                 // Failed bill payments and withdrawals return the amount and charge to the wallet; that is the refund.
                 BigDecimal refundToday = todayTx.stream()
                         .filter(t -> t.getStatus() == TxnStatus.FAILED && (t.getType() == TxnType.BILL_PAYMENT || t.getType() == TxnType.PAYOUT))
                         .map(t -> t.getAmount().add(t.getFee())).reduce(BigDecimal.ZERO, BigDecimal::add);
                 kpis.add(new Kpi("Refunds today", refundToday, "money", "Failed payments returned to your wallet", null));
-                kpis.add(new Kpi("Failed today", BigDecimal.valueOf(failed), "count", failed == 0 ? "None" : "No money was lost", failed > 0 ? "danger" : null));
                 breakdownTitle = "This month by service";
                 breakdown.add(new BreakdownRow("Bill payments", volume(ofType(month, TxnType.BILL_PAYMENT)), "money"));
                 breakdown.add(new BreakdownRow("Funds added", volume(ofType(month, TxnType.ADD_FUNDS)), "money"));
@@ -154,15 +160,15 @@ public class ReportService {
                 }
             } else {
                 kpis.add(new Kpi("My wallet · available", available, "money", "Ledger " + ledgerBalance.toPlainString(), "dark"));
+                kpis.add(openingToday);
                 // Commission is kept in a separate wallet; show its available balance beside the main wallet.
                 BigDecimal commissionAvailable = wallets.findByAccountIdAndWalletType(actor.getId(), WalletType.COMMISSION)
                         .map(Wallet::getAvailableBalance).orElse(BigDecimal.ZERO);
                 kpis.add(new Kpi("My commission · available", commissionAvailable, "money", "Commission you have earned", null));
                 kpis.add(new Kpi("Business today", volume(todayTx), "money", count(todayTx, TxnStatus.SUCCESS) + " successful transactions", null));
+                kpis.add(statusToday);
                 kpis.add(new Kpi("Business this month", volume(month), "money", count(month, TxnStatus.SUCCESS) + " successful transactions", null));
-                Map<AccountRole, Long> network = scope.stream().filter(id -> !id.equals(actor.getId())).map(byId::get)
-                        .collect(Collectors.groupingBy(AgentAccount::getRole, Collectors.counting()));
-                kpis.add(new Kpi("Network", BigDecimal.valueOf(scope.size() - 1L), "count", networkHint(network), null));
+                // No "Network" card: the "My network" section below the cards already shows these counts.
                 breakdownTitle = "Direct " + (actor.getRole() == AccountRole.DISTRIBUTOR ? "retailers" : "network") + " · business this month";
                 for (AgentAccount child : byId.values().stream().filter(a -> a.getParent() != null && a.getParent().getId().equals(actor.getId())).toList()) {
                     Set<Long> sub = hierarchy.descendantsIncludingSelf(child.getId());
@@ -624,13 +630,5 @@ public class ReportService {
             case DISTRIBUTOR -> "Distributor";
             case RETAILER -> "Retailer";
         };
-    }
-
-    private static String networkHint(Map<AccountRole, Long> network) {
-        List<String> parts = new ArrayList<>();
-        if (network.containsKey(AccountRole.MASTER_DISTRIBUTOR)) parts.add(network.get(AccountRole.MASTER_DISTRIBUTOR) + " Master");
-        if (network.containsKey(AccountRole.DISTRIBUTOR)) parts.add(network.get(AccountRole.DISTRIBUTOR) + " Distributor");
-        if (network.containsKey(AccountRole.RETAILER)) parts.add(network.get(AccountRole.RETAILER) + " Retailer");
-        return parts.isEmpty() ? "No accounts below you yet" : String.join(" · ", parts);
     }
 }

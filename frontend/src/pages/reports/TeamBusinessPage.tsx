@@ -7,6 +7,7 @@ import { RoleChip } from '../../components/common/RoleChip'
 import { Section } from '../../components/common/Section'
 import { DataTable } from '../../components/tables/DataTable'
 import { useApiData } from '../../hooks/useApiData'
+import { useAuth } from '../../hooks/useAuth'
 import { api } from '../../services/api'
 import { colors } from '../../theme/tokens'
 import type { Role } from '../../types/auth'
@@ -27,6 +28,7 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 export function TeamBusinessPage() {
   const { data, error, loading, reload } = useApiData(() => api.get<TeamBusiness>('/reports/team-business'), [])
   const [q, setQ] = useState('')
+  const role = useAuth().user?.role
 
   const rows = (data?.rows ?? []).filter((r) => {
     const s = q.trim().toLowerCase()
@@ -64,9 +66,10 @@ export function TeamBusinessPage() {
         <>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
             <Stat label="Total accounts" value={count(data.summary.totalAccounts)} hint={`${count(data.summary.activeAccounts)} active`} />
-            <Stat label="Super Distributors" value={count(data.summary.superDistributors)} />
-            <Stat label="Master Distributors" value={count(data.summary.masterDistributors)} />
-            <Stat label="Distributors" value={count(data.summary.distributors)} />
+            {/* Only levels that can sit below the signed-in role: an SD has no SDs below it, and so on. */}
+            {role === 'ADMIN' && <Stat label="Super Distributors" value={count(data.summary.superDistributors)} />}
+            {(role === 'ADMIN' || role === 'SUPER_DISTRIBUTOR') && <Stat label="Master Distributors" value={count(data.summary.masterDistributors)} />}
+            {role !== 'DISTRIBUTOR' && <Stat label="Distributors" value={count(data.summary.distributors)} />}
             <Stat label="Retailers" value={count(data.summary.retailers)} />
             <Stat label="Commission from network" value={money(data.rows.reduce((s, r) => s + r.myCommission, 0))} />
           </Box>
