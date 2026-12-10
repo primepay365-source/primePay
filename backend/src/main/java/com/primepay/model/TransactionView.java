@@ -29,7 +29,9 @@ public record TransactionView(Long id, String referenceNo, TxnType type, String 
         AgentAccount from = lookup.apply(t.getSourceAccountId());
         AgentAccount to = lookup.apply(t.getTargetAccountId());
         String fromCode = from == null ? (t.getType() == TxnType.WALLET_LOAD ? "Bank " + t.getPayoutMode()
-                : t.getType() == TxnType.ADD_FUNDS ? ("UPI".equals(t.getPayoutMode()) ? "UPI" : t.getCardNetwork() + " card ••" + t.getCardLast4())
+                : t.getType() == TxnType.ADD_FUNDS ? ("UPI".equals(t.getPayoutMode()) ? "UPI"
+                        : t.getCardNetwork() != null && t.getCardLast4() != null ? t.getCardNetwork() + " card ••" + t.getCardLast4()
+                        : "Instant top-up")
                 : t.getType() == TxnType.COMMISSION ? "Platform" : null) : from.getAccountCode();
         String toCode = to == null ? (t.getType() == TxnType.PAYOUT ? "Bank a/c ••" + t.getBeneficiaryAccountLast4()
                 : t.getType() == TxnType.BILL_PAYMENT ? t.getBillerName() + (t.getCardLast4() != null ? " ••" + t.getCardLast4() : "")
