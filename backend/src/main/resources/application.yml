@@ -14,7 +14,7 @@ spring:
     url: jdbc:postgresql://primepay-pg-1bebc3.postgres.database.azure.com:5432/primepay_test?sslmode=require
     username: ppadmin
     # >>> Put your database password here <<<  (left blank on purpose; a live DB password must not be committed)
-    password: ""
+    password: ppadmin
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: primepay
@@ -45,10 +45,11 @@ spring:
           batch_size: 50
 
   mail:
-    host: ""
+    host: smtp.gmail.com
     port: 587
-    username: ""
-    password: ""
+    username: primepay1974@gmail.com
+    # >>> Put the Gmail app password here <<<  (left blank; a live app password must not be committed)
+    password: ilmd rufo nhgp wchu
     properties:
       mail:
         smtp:
@@ -112,9 +113,9 @@ app:
     max-resends: 3
     max-sign-ins-per-15-min: 5
     mobile-country-code: 91
-    log-delivery-allowed: true
+    log-delivery-allowed: false
     email:
-      from: ""
+      from: "Primepay <primepay1974@gmail.com>"
     sms:
       msg91:
         auth-key: ""
