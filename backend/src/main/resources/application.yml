@@ -1,28 +1,25 @@
 # ============================================================================================================
-# PrimePay — single application configuration (PostgreSQL only).
-# Everything lives here; there are no separate .properties files. Running with no Spring profile gives the
-# development setup (seed accounts, OTP written to the server log). Activate SPRING_PROFILES_ACTIVE=postgres for a
-# hardened deployment. Only three real secrets are read from the environment (never committed): the database
-# password, the JWT secret and the field-encryption key. Everything else has a working default below.
+# PrimePay — single application configuration (PostgreSQL only). Everything is here as plain values; there are no
+# separate .properties files and nothing is read from the environment for local running. The only blank is the
+# database password (fill it in just below). The default profile is "dev" (seed accounts, ephemeral JWT, OTP written
+# to the server log). Deployments set SPRING_PROFILES_ACTIVE=postgres for the hardened block at the bottom.
 # ============================================================================================================
 spring:
   application:
     name: primepay-api
-  # Default profile is dev (local running: seed accounts, ephemeral JWT, OTP to the log). Deployments set
-  # SPRING_PROFILES_ACTIVE=postgres for the hardened block at the bottom of this file.
   profiles:
-    active: ${SPRING_PROFILES_ACTIVE:dev}
+    active: dev
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://primepay-pg-1bebc3.postgres.database.azure.com:5432/primepay_test?sslmode=require}
-    username: ${SPRING_DATASOURCE_USERNAME:ppadmin}
-    # Put your database password here (left blank on purpose — I was blocked from reading the real one):
-    password: ${SPRING_DATASOURCE_PASSWORD:}
+    url: jdbc:postgresql://primepay-pg-1bebc3.postgres.database.azure.com:5432/primepay_test?sslmode=require
+    username: ppadmin
+    # >>> Put your database password here <<<  (left blank on purpose; a live DB password must not be committed)
+    password: ""
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: primepay
-      maximum-pool-size: ${DB_POOL_MAX:10}
-      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      maximum-pool-size: 10
+      minimum-idle: 2
       connection-timeout: 20000
       max-lifetime: 1800000
 
@@ -31,10 +28,10 @@ spring:
     enabled: true
     change-log: classpath:db/changelog/db.changelog-master.xml
     parameters:
-      adminUsername: ${ADMIN_USERNAME:}
-      adminEmail: ${ADMIN_EMAIL:}
-      adminMobile: ${ADMIN_MOBILE:}
-      adminPasswordBcrypt: ${ADMIN_PASSWORD_BCRYPT:}
+      adminUsername: ""
+      adminEmail: ""
+      adminMobile: ""
+      adminPasswordBcrypt: ""
 
   jpa:
     hibernate:
@@ -48,16 +45,16 @@ spring:
           batch_size: 50
 
   mail:
-    host: ${MAIL_HOST:}
-    port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:}
-    password: ${MAIL_PASSWORD:}
+    host: ""
+    port: 587
+    username: ""
+    password: ""
     properties:
       mail:
         smtp:
-          auth: ${MAIL_SMTP_AUTH:true}
+          auth: true
           starttls:
-            enable: ${MAIL_STARTTLS:true}
+            enable: true
           connectiontimeout: 10000
           timeout: 10000
           writetimeout: 10000
@@ -68,7 +65,7 @@ spring:
       max-request-size: 6MB
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: 8080
   error:
     include-message: never
     include-stacktrace: never
@@ -87,7 +84,7 @@ management:
 
 logging:
   file:
-    path: ${LOG_DIR:logs}
+    path: logs
 
 app:
   business-timezone: Asia/Kolkata
@@ -95,18 +92,18 @@ app:
     sequence-query: select nextval('pp_txn_ref_seq')
   security:
     jwt:
-      # No JWT secret needed in dev: an ephemeral per-process secret is generated (tokens die on restart).
-      secret-base64: ${JWT_SECRET_BASE64:}
+      # Blank = an ephemeral per-process secret is generated in dev (tokens die on restart). No secret to manage.
+      secret-base64: ""
       allow-ephemeral-dev-secret: true
     # false = issue the session right after the password (handy for local testing); true = require a login OTP.
-    login-otp-required: ${APP_SECURITY_LOGIN_OTP_REQUIRED:false}
-    # DEV-ONLY throwaway key so the app boots and seeds with no configuration. Set a real random 32-byte base64
-    # key (and keep it out of source control) for any shared or production database.
-    field-key-base64: ${FIELD_ENCRYPTION_KEY_BASE64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    login-otp-required: false
+    # DEV-ONLY throwaway key so the app boots and seeds with no configuration. Replace with a real random 32-byte
+    # base64 key for any shared or production database.
+    field-key-base64: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
   cors:
-    allowed-origin: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
+    allowed-origin: http://localhost:5173,http://localhost:5174
   web:
-    sign-in-url: ${APP_SIGN_IN_URL:http://localhost:5173/login}
+    sign-in-url: http://localhost:5173/login
   otp:
     length: 6
     ttl: PT5M
@@ -115,28 +112,30 @@ app:
     max-resends: 3
     max-sign-ins-per-15-min: 5
     mobile-country-code: 91
-    log-delivery-allowed: ${APP_OTP_LOG_DELIVERY_ALLOWED:true}
+    log-delivery-allowed: true
     email:
-      from: ${MAIL_FROM:}
+      from: ""
     sms:
       msg91:
-        auth-key: ${MSG91_AUTH_KEY:}
-        template-id: ${MSG91_TEMPLATE_ID:}
-        base-url: ${MSG91_BASE_URL:https://control.msg91.com}
+        auth-key: ""
+        template-id: ""
+        base-url: https://control.msg91.com
   onboarding:
     otp:
-      dev-mode: ${APP_ONBOARDING_OTP_DEV_MODE:true}
+      dev-mode: true
   dev:
     bootstrap:
-      enabled: ${APP_DEV_BOOTSTRAP_ENABLED:true}
-      username: ${DEV_ADMIN_USERNAME:admin@primepay.local}
+      enabled: true
+      username: admin@primepay.local
       # Dev-only demo login password (so the seeded accounts have a known password). Change it any time.
-      password: ${APP_DEV_BOOTSTRAP_PASSWORD:Primepay@123}
+      password: Primepay@123
     seed:
-      password: ${APP_DEV_SEED_PASSWORD:Primepay@123}
-      sample-data: ${APP_DEV_SEED_SAMPLE_DATA:true}
+      password: Primepay@123
+      sample-data: true
 
 # ---- Hardened profile for real deployments: SPRING_PROFILES_ACTIVE=postgres ----
+# In this profile the JWT secret and field-encryption key are required (and come from the deployment's own secret
+# store, e.g. Azure App Service settings) — they are never written into this file.
 ---
 spring:
   config:
@@ -147,7 +146,6 @@ spring:
       pool-name: primepay-postgres
 
 server:
-  # Behind a proxy / Azure App Service: trust X-Forwarded-* for the public https origin.
   forward-headers-strategy: framework
 
 management:
@@ -166,6 +164,6 @@ app:
     log-delivery-allowed: false
   dev:
     bootstrap:
-      enabled: ${APP_DEV_BOOTSTRAP_ENABLED:false}
+      enabled: false
     seed:
-      sample-data: ${APP_DEV_SEED_SAMPLE_DATA:false}
+      sample-data: false
