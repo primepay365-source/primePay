@@ -2,6 +2,9 @@ import { Alert, Box, Button, ButtonBase, Checkbox, Chip, FormControlLabel, MenuI
 import CheckRounded from '@mui/icons-material/CheckRounded'
 import { useEffect, useState } from 'react'
 import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
+import { useAuth } from '../../hooks/useAuth'
+import type { Role } from '../../types/auth'
+import { ROLE_LABELS } from '../../utils/roles'
 import { PageHeader } from '../../components/common/PageHeader'
 import { Facts, Section } from '../../components/common/Section'
 import { errorMessage, useApiData } from '../../hooks/useApiData'
@@ -10,8 +13,10 @@ import { apiClient } from '../../services/apiClient'
 import { colors } from '../../theme/tokens'
 
 /*
- * Step-by-step Distributor registration by a Master Distributor (API: /api/v1/distributors). Every step is saved on
- * the server as soon as it is done, so a reload or another device continues where it stopped. All verifications
+ * Step-by-step registration of a new account by the level above it (API: /api/v1/distributors): a Platform Admin
+ * registers a Super Distributor, Master Distributor, Distributor or Retailer; a Super Distributor the last three; a
+ * Master Distributor a Distributor or Retailer; a Distributor a Retailer. Every step is saved on the server as soon as
+ * it is done, so a reload or another device continues where it stopped. All verifications
  * (email / mobile / Aadhaar codes, PAN, IFSC, bank account) are simulated by the backend for now.
  */
 
@@ -20,6 +25,16 @@ const MOBILE = /^(?:\+?91|0)?[6-9]\d{9}$/
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const mobileOk = (v: string) => MOBILE.test(v.replace(/[\s-]/g, ''))
 const multipart = { headers: { 'Content-Type': 'multipart/form-data' } }
+
+/** Who may register whom here (the same rule as the backend; Platform Admins are not registered here). */
+const REGISTRABLE: Record<Role, Role[]> = {
+  ADMIN: ['SUPER_DISTRIBUTOR', 'MASTER_DISTRIBUTOR', 'DISTRIBUTOR', 'RETAILER'],
+  SUPER_DISTRIBUTOR: ['MASTER_DISTRIBUTOR', 'DISTRIBUTOR', 'RETAILER'],
+  MASTER_DISTRIBUTOR: ['DISTRIBUTOR', 'RETAILER'],
+  DISTRIBUTOR: ['RETAILER'],
+  RETAILER: [],
+}
+const article = (r: Role) => (r === 'ADMIN' ? 'an' : 'a')
 
 type RegStatus = 'DRAFT' | 'PERSONAL_INFO_COMPLETED' | 'KYC_COMPLETED' | 'BANK_DETAILS_COMPLETED' | 'VELOCITY_SETTINGS_COMPLETED'
   | 'AGREEMENT_PENDING' | 'AGREEMENT_ACCEPTED' | 'SUBMITTED' | 'APPROVED' | 'REJECTED'
@@ -32,7 +47,7 @@ const STATUS_LABEL: Record<RegStatus, string> = {
 
 interface Limits { minTransactionAmount: number; maxTransactionLimit: number; dailyVolumeLimit: number; monthlyVolumeLimit: number }
 interface Details {
-  id: number; registrationRef: string; status: RegStatus; parentAccountCode: string; distributorCode: string | null
+  id: number; registrationRef: string; role: Role; status: RegStatus; parentAccountCode: string; distributorCode: string | null
   personal: { firstName: string; lastName: string; email: string; emailVerified: boolean; mobile: string; mobileVerified: boolean
     alternateMobile: string | null; businessName: string; businessAddress: string; hasProfilePhoto: boolean }
   kyc: { aadhaarMasked: string; nameOnAadhaar: string; dateOfBirth: string; aadhaarVerified: boolean; panMasked: string
@@ -47,7 +62,7 @@ interface Steps { personalInfo: boolean; emailVerified: boolean; mobileVerified:
   panVerified: boolean; bank: boolean; velocity: boolean; commission: boolean; agreement: boolean }
 interface StatusView { status: RegStatus; steps: Steps; nextStep: string; distributorCode: string | null
   history: Array<{ fromStatus: RegStatus | null; toStatus: RegStatus; note: string | null; changedAt: string }> }
-interface Summary { id: number; registrationRef: string; fullName: string; businessName: string; mobileMasked: string; status: RegStatus
+interface Summary { id: number; registrationRef: string; role: Role; fullName: string; businessName: string; mobileMasked: string; status: RegStatus
   distributorCode: string | null; createdAt: string }
 interface Submitted { distributorCode: string; username: string; initialPassword: string; accountId: number }
 
@@ -95,25 +110,34 @@ export function DistributorRegistrationPage() {
 
 /** Your registrations, and starting a new one. */
 function Landing() {
-  const [starting, setStarting] = useState(false)
+  const { user } = useAuth()
+  const [starting, setStarting] = useState<Role | null>(null)
   const list = useApiData(() => api.page<Summary>('/distributors', { size: 50 }), [])
-  if (starting) return <Wizard id={null} />
+  if (starting) return <Wizard id={null} newRole={starting} />
   const rows = list.data?.items ?? []
+  const roles = user ? REGISTRABLE[user.role] : []
   return (
     <>
-      <PageHeader eyebrow="Network" title="Register a Distributor"
-        subtitle="Five steps: personal info, KYC, bank, limits & commission, agreement. Each step is saved as you go, and the Distributor starts once a Platform Admin approves."
-        actions={<Button variant="contained" onClick={() => setStarting(true)}>Start a new registration</Button>} />
+      <PageHeader eyebrow="Network" title="Add a user"
+        subtitle="Five steps: personal info, KYC, bank, limits & commission, agreement. Each step is saved as you go, and the new account starts once a Platform Admin approves." />
+      <Section title="Start a new registration">
+        {roles.length === 0 ? <Typography color="text.secondary">Your role can't add users.</Typography> : (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {roles.map((r) => <Button key={r} variant="contained" onClick={() => setStarting(r)}>Register {article(r)} {ROLE_LABELS[r]}</Button>)}
+          </Box>
+        )}
+      </Section>
       <Section title="Your registrations">
         {list.error && <Alert severity="error">{list.error}</Alert>}
-        {!list.loading && rows.length === 0 && <Typography color="text.secondary">No registrations yet. Start one with the button above.</Typography>}
+        {!list.loading && rows.length === 0 && <Typography color="text.secondary">No registrations yet. Start one with a button above.</Typography>}
         {rows.length > 0 && (
           <Table size="small">
-            <TableHead><TableRow><TableCell>Reference</TableCell><TableCell>Name</TableCell><TableCell>Business</TableCell><TableCell>Mobile</TableCell><TableCell>Status</TableCell><TableCell>Distributor ID</TableCell><TableCell /></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>Reference</TableCell><TableCell>Role</TableCell><TableCell>Name</TableCell><TableCell>Business</TableCell><TableCell>Mobile</TableCell><TableCell>Status</TableCell><TableCell>Account ID</TableCell><TableCell /></TableRow></TableHead>
             <TableBody>
               {rows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>{r.registrationRef}</TableCell>
+                  <TableCell>{ROLE_LABELS[r.role]}</TableCell>
                   <TableCell>{r.fullName}</TableCell>
                   <TableCell>{r.businessName}</TableCell>
                   <TableCell>{r.mobileMasked}</TableCell>
@@ -134,7 +158,7 @@ function Landing() {
   )
 }
 
-function Wizard({ id }: { id: number | null }) {
+function Wizard({ id, newRole }: { id: number | null; newRole?: Role }) {
   const navigate = useNavigate()
   const details = useApiData(() => (id ? api.get<Details>(`/distributors/${id}`) : Promise.resolve(null)), [id])
   const status = useApiData(() => (id ? api.get<StatusView>(`/distributors/${id}/registration-status`) : Promise.resolve(null)), [id])
@@ -148,6 +172,8 @@ function Wizard({ id }: { id: number | null }) {
   const open = firstOpenStep(s?.steps)
   const current = step ?? open
   const locked = !!s && ['SUBMITTED', 'APPROVED', 'REJECTED'].includes(s.status)
+  const role: Role = d?.role ?? newRole ?? 'DISTRIBUTOR'
+  const label = ROLE_LABELS[role]
 
   const refresh = () => { details.reload(); status.reload() }
 
@@ -170,10 +196,10 @@ function Wizard({ id }: { id: number | null }) {
   if (submitted) {
     return (
       <>
-        <PageHeader eyebrow="Network · register a Distributor" title="Submitted for approval" />
+        <PageHeader eyebrow={`Network · register ${article(role)} ${label}`} title="Submitted for approval" />
         <Section>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, alignItems: 'flex-start' }}>
-            <Typography>Distributor <b>{submitted.distributorCode}</b> was created for {d?.personal.firstName} {d?.personal.lastName}. Its status is <b>Waiting for approval</b>: a Platform Admin reviews it next, and you get a notification when they decide.</Typography>
+            <Typography>{label} <b>{submitted.distributorCode}</b> was created for {d?.personal.firstName} {d?.personal.lastName}. Its status is <b>Waiting for approval</b>: a Platform Admin reviews it next, and you get a notification when they decide.</Typography>
             <Alert severity="info">Once approved, they sign in with username <b>{submitted.username}</b> and temporary password <b>{submitted.initialPassword}</b>. Share these privately; they won't be shown again.</Alert>
             <Box sx={{ display: 'flex', gap: 1 }}>
               <Button variant="contained" component={RouterLink} to="/distributors/register">Your registrations</Button>
@@ -186,14 +212,14 @@ function Wizard({ id }: { id: number | null }) {
   }
 
   if (id && (details.error || status.error)) {
-    return (<><PageHeader eyebrow="Network" title="Register a Distributor" /><Alert severity="error">{details.error ?? status.error}</Alert></>)
+    return (<><PageHeader eyebrow="Network" title="Add a user" /><Alert severity="error">{details.error ?? status.error}</Alert></>)
   }
-  if (id && (!d || !s)) return <PageHeader eyebrow="Network" title="Register a Distributor" subtitle="Loading…" />
+  if (id && (!d || !s)) return <PageHeader eyebrow="Network" title="Add a user" subtitle="Loading…" />
 
   return (
     <>
-      <PageHeader eyebrow={`Network · register a Distributor${d ? ` · ${d.registrationRef}` : ''}`}
-        title={d ? `${d.personal.firstName} ${d.personal.lastName}` : 'New Distributor'}
+      <PageHeader eyebrow={`Network · register ${article(role)} ${label}${d ? ` · ${d.registrationRef}` : ''}`}
+        title={d ? `${d.personal.firstName} ${d.personal.lastName}` : `New ${label}`}
         subtitle={d ? `Status: ${STATUS_LABEL[d.status]}${s && !locked ? ` · Next: ${s.nextStep}` : ''}` : 'Every step is saved on the server as you complete it.'}
         actions={<Button variant="outlined" color="inherit" component={RouterLink} to="/distributors/register">All registrations</Button>} />
 
@@ -219,12 +245,12 @@ function Wizard({ id }: { id: number | null }) {
       </Box>
 
       <Section title={STEPS[current]}>
-        {locked && d && <SubmittedView d={d} s={s!} />}
-        {!locked && current === 0 && <PersonalStep d={d} run={run} onCreated={(newId) => navigate(`/distributors/register/${newId}`, { replace: true })} />}
+        {locked && d && <SubmittedView d={d} s={s!} label={label} />}
+        {!locked && current === 0 && <PersonalStep d={d} role={role} run={run} onCreated={(newId) => navigate(`/distributors/register/${newId}`, { replace: true })} />}
         {!locked && current === 1 && d && <KycStep d={d} run={run} />}
         {!locked && current === 2 && d && <BankStep d={d} run={run} />}
-        {!locked && current === 3 && d && <LimitsStep d={d} run={run} />}
-        {!locked && current === 4 && d && s && <AgreementStep d={d} s={s} run={run} onSubmitted={setSubmitted} />}
+        {!locked && current === 3 && d && <LimitsStep d={d} label={label} run={run} />}
+        {!locked && current === 4 && d && s && <AgreementStep d={d} s={s} label={label} run={run} onSubmitted={setSubmitted} />}
 
         {notice && !error && <Alert severity="success">{notice}</Alert>}
         {error && <Alert severity="error">{error}</Alert>}
@@ -244,7 +270,7 @@ function Wizard({ id }: { id: number | null }) {
 type Run = <T>(work: () => Promise<{ data: T; message?: string }>, after?: (data: T) => void) => Promise<boolean>
 const grid = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 } as const
 
-function PersonalStep({ d, run, onCreated }: { d: Details | null; run: Run; onCreated: (id: number) => void }) {
+function PersonalStep({ d, role, run, onCreated }: { d: Details | null; role: Role; run: Run; onCreated: (id: number) => void }) {
   const p = d?.personal
   const initial = { firstName: p?.firstName ?? '', lastName: p?.lastName ?? '', email: p?.email ?? '', mobile: p?.mobile ?? '',
     alternateMobile: p?.alternateMobile ?? '', businessName: p?.businessName ?? '', businessAddress: p?.businessAddress ?? '' }
@@ -264,7 +290,7 @@ function PersonalStep({ d, run, onCreated }: { d: Details | null; run: Run; onCr
 
   async function save() {
     const body = new FormData()
-    body.append('request', new Blob([JSON.stringify({ ...f, alternateMobile: f.alternateMobile.trim() || null })], { type: 'application/json' }))
+    body.append('request', new Blob([JSON.stringify({ ...f, alternateMobile: f.alternateMobile.trim() || null, role })], { type: 'application/json' }))
     if (photo) body.append('photo', photo)
     if (!d) {
       await run(async () => {
@@ -432,7 +458,7 @@ const LIMIT_FIELDS: Array<[keyof Limits, string]> = [
 const DEFAULT_LIMITS: Record<keyof Limits, string> = { minTransactionAmount: '100', maxTransactionLimit: '50000', dailyVolumeLimit: '200000', monthlyVolumeLimit: '2000000' }
 const SERVICES: Array<[string, string]> = [['PAYIN', 'Pay-ins'], ['PAYOUT', 'Pay-outs'], ['BILL_PAYMENT', 'Bill payments']]
 
-function LimitsStep({ d, run }: { d: Details; run: Run }) {
+function LimitsStep({ d, label, run }: { d: Details; label: string; run: Run }) {
   const saved = (dir: 'PAYIN' | 'PAYOUT') => {
     const v = d.velocityLimits.find((l) => l.direction === dir)
     return v ? Object.fromEntries(LIMIT_FIELDS.map(([k]) => [k, String(v[k])])) as Record<keyof Limits, string> : DEFAULT_LIMITS
@@ -471,7 +497,7 @@ function LimitsStep({ d, run }: { d: Details; run: Run }) {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      <Typography variant="body2" color="text.secondary">Velocity checks: limits can't be higher than your own. On approval they become this Distributor's transaction limits.</Typography>
+      <Typography variant="body2" color="text.secondary">Velocity checks: limits can't be higher than your own. On approval they become this {label}'s transaction limits.</Typography>
       {(['PAYIN', 'PAYOUT'] as const).map((dir) => (
         <Box key={dir}>
           <Typography sx={{ fontWeight: 600, mb: 1 }}>{dir === 'PAYIN' ? 'PAYINS' : 'PAYOUTS'}</Typography>
@@ -511,8 +537,8 @@ function LimitsStep({ d, run }: { d: Details; run: Run }) {
   )
 }
 
-function AgreementStep({ d, s, run, onSubmitted }: { d: Details; s: StatusView; run: Run; onSubmitted: (r: Submitted) => void }) {
-  const agreement = useApiData(() => api.get<{ version: string; title: string; text: string }>('/distributors/agreement'), [])
+function AgreementStep({ d, s, label, run, onSubmitted }: { d: Details; s: StatusView; label: string; run: Run; onSubmitted: (r: Submitted) => void }) {
+  const agreement = useApiData(() => api.get<{ version: string; title: string; text: string }>('/distributors/agreement', { role: d.role }), [d.role])
   const [ticked, setTicked] = useState(!!d.agreement)
   const accepted = !!d.agreement && d.agreement.version === agreement.data?.version
   const ready = s.status === 'AGREEMENT_ACCEPTED'
@@ -523,7 +549,7 @@ function AgreementStep({ d, s, run, onSubmitted }: { d: Details; s: StatusView; 
         <b style={{ color: colors.text }}>{agreement.data?.title ?? 'Agreement'} · {agreement.data?.version}</b>{'\n'}{agreement.data?.text}
       </Box>
       <FormControlLabel control={<Checkbox checked={ticked} disabled={accepted} onChange={(e) => setTicked(e.target.checked)} />}
-        label="I have read and accept the Distributor Agreement and confirm the details are correct." />
+        label={`I have read and accept the ${label} Agreement and confirm the details are correct.`} />
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
         <Button variant="outlined" color="inherit" disabled={!ticked || accepted || !agreement.data}
           onClick={() => run(() => api.post(`/distributors/${d.id}/agreement`, { agreementVersion: agreement.data!.version, accepted: true }))}>Accept agreement</Button>
@@ -563,12 +589,12 @@ function Review({ d }: { d: Details }) {
   )
 }
 
-function SubmittedView({ d, s }: { d: Details; s: StatusView }) {
+function SubmittedView({ d, s, label }: { d: Details; s: StatusView; label: string }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Alert severity={d.status === 'APPROVED' ? 'success' : d.status === 'REJECTED' ? 'error' : 'info'}>
-        {d.status === 'SUBMITTED' && <>Submitted as Distributor <b>{d.distributorCode}</b>. Waiting for a Platform Admin to approve it.</>}
-        {d.status === 'APPROVED' && <>Distributor <b>{d.distributorCode}</b> was approved and is active.</>}
+        {d.status === 'SUBMITTED' && <>Submitted as {label} <b>{d.distributorCode}</b>. Waiting for a Platform Admin to approve it.</>}
+        {d.status === 'APPROVED' && <>{label} <b>{d.distributorCode}</b> was approved and is active.</>}
         {d.status === 'REJECTED' && <>This registration was rejected. A new registration can be started with the same details.</>}
       </Alert>
       <Review d={d} />

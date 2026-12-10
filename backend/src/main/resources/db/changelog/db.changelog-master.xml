@@ -263,4 +263,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 032: scripts/032-registration-target-role.sql (registration for every role, not only Distributor) -->
+    <changeSet id="032" author="primepay">
+        <sqlFile path="scripts/032-registration-target-role.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/032-registration-target-role-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

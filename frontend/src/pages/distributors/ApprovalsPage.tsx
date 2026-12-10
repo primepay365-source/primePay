@@ -52,7 +52,7 @@ export function ApprovalsPage() {
     <>
       <PageHeader eyebrow="Network" title={isAdmin ? 'Onboarding approvals' : 'My applications'}
         subtitle={isAdmin ? `${waiting} ${waiting === 1 ? 'application' : 'applications'} waiting. Approving makes the account active and creates its wallet.` : 'Users you added and where their approval stands. You are notified when a Platform Admin decides.'}
-        actions={!isAdmin && <Button variant="contained" component={RouterLink} to="/distributors/onboard">Add user</Button>} />
+        actions={!isAdmin && <Button variant="contained" component={RouterLink} to="/distributors/register">Add user</Button>} />
       {list.error && <ErrorCard message={list.error} onRetry={list.reload} />}
       {!list.data && !list.error && <LoadingCard />}
       {list.data && apps.length === 0 && <Section><EmptyState title="No applications yet" hint={isAdmin ? 'Applications appear here when anyone adds a user through Add user.' : 'Use Add user to submit one.'} /></Section>}

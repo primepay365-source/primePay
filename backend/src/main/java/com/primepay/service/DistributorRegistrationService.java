@@ -66,12 +66,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Step-by-step registration of a Distributor by a Master Distributor:
+ * Step-by-step registration of a new account by the level above it (Platform Admin, Super Distributor, Master
+ * Distributor or Distributor registers any role below its own: Super Distributor, Master Distributor, Distributor,
+ * Retailer):
  * personal info (email + mobile OTP) -> KYC (Aadhaar OTP + PAN) -> bank (IFSC + account) -> velocity limits and
  * commission -> agreement -> submit. Every step is saved on the server, so the work survives a reload or another device.
  *
- * <p>Security: only an active MASTER_DISTRIBUTOR creates and edits, always as the parent (the parent id is never
- * taken from the client) and only its own registrations. Reads are allowed to the owner, anyone above it in the
+ * <p>Security: only an active account that may create the chosen role ({@link AccountService#canManage}) creates
+ * and edits, always as the parent (the parent id is never taken from the client) and only its own registrations.
+ * Retailers register no one. Reads are allowed to the owner, anyone above it in the
  * hierarchy, and Platform Admins; anything else gets 404 so existence doesn't leak. Aadhaar, PAN and bank account
  * numbers are encrypted at rest and only returned masked.
  *
@@ -83,13 +86,15 @@ import org.springframework.web.multipart.MultipartFile;
  */
 @Service
 public class DistributorRegistrationService {
+    /** The Distributor agreement version (each role has its own, see {@link #agreementVersion}). */
     public static final String AGREEMENT_VERSION = DistributorOnboardingService.expectedAgreement(AccountRole.DISTRIBUTOR);
-    static final String AGREEMENT_TITLE = "PrimePay Distributor Agreement";
-    static final String AGREEMENT_TEXT = """
-            1. The Distributor will offer PrimePay services only to retailers and customers in their own network.
-            2. The Distributor keeps their sign-in details secret and is responsible for every action taken with them.
+    private static final Set<AccountRole> REGISTRABLE = Set.of(AccountRole.SUPER_DISTRIBUTOR, AccountRole.MASTER_DISTRIBUTOR,
+            AccountRole.DISTRIBUTOR, AccountRole.RETAILER);
+    private static final String AGREEMENT_TEXT = """
+            1. The %1$s will offer PrimePay services only to %2$s in their own network.
+            2. The %1$s keeps their sign-in details secret and is responsible for every action taken with them.
             3. Transaction limits and commissions are those approved by PrimePay and may be changed by PrimePay.
-            4. The Distributor complies with KYC, anti-money-laundering and data-protection rules, and gives PrimePay \
+            4. The %1$s complies with KYC, anti-money-laundering and data-protection rules, and gives PrimePay \
             the documents it asks for.
             5. PrimePay may suspend the account for suspected fraud, misuse or breach of this agreement.
             6. The account becomes active only after approval by a PrimePay Platform Admin.""";
@@ -153,13 +158,17 @@ public class DistributorRegistrationService {
     @Transactional
     public DistributorRegistrationDetails createPersonalInfo(PersonalInformationRequest request, MultipartFile photo) {
         AgentAccount actor = creator();
+        AccountRole role = request.role() == null ? AccountRole.DISTRIBUTOR : request.role();
+        if (!REGISTRABLE.contains(role) || !AccountService.canManage(actor.getRole(), role)) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, "Your role can't register a " + AccountService.label(role) + ".");
+        }
         Photo image = readPhoto(photo, true);
-        DistributorRegistration registration = new DistributorRegistration(ids.registrationRef(LocalDate.now(clock)), actor);
+        DistributorRegistration registration = new DistributorRegistration(ids.registrationRef(LocalDate.now(clock)), actor, role);
         applyPersonal(registration, request, -1L);
         registration = registrations.save(registration);
         savePhoto(registration, image);
         record(registration, null, DistributorRegistrationStatus.DRAFT, "Registration started", actor.getId());
-        audit.record(actor, "DIST_REG_CREATE", "DIST_REGISTRATION", registration.getRegistrationRef(), null);
+        audit.record(actor, "DIST_REG_CREATE", "DIST_REGISTRATION", registration.getRegistrationRef(), "role=" + role);
         return details(registration);
     }
 
@@ -358,9 +367,21 @@ public class DistributorRegistrationService {
 
     // ---------------------------------------------------------------- Step 5: agreement and submit
 
-    public AgreementDocumentResponse agreement() {
+    public AgreementDocumentResponse agreement(AccountRole role) {
         currentActor.require();
-        return new AgreementDocumentResponse(AGREEMENT_VERSION, AGREEMENT_TITLE, AGREEMENT_TEXT);
+        AccountRole forRole = role == null ? AccountRole.DISTRIBUTOR : role;
+        if (!REGISTRABLE.contains(forRole)) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, "There is no agreement for this role.");
+        }
+        String label = AccountService.label(forRole);
+        String customers = forRole == AccountRole.RETAILER ? "customers" : "the accounts and customers";
+        return new AgreementDocumentResponse(agreementVersion(forRole), "PrimePay " + label + " Agreement",
+                AGREEMENT_TEXT.formatted(label, customers));
+    }
+
+    /** DISTRIBUTOR-V1, RETAILER-V1, ...: the same versions the Add user wizard uses. */
+    static String agreementVersion(AccountRole role) {
+        return DistributorOnboardingService.expectedAgreement(role);
     }
 
     @Transactional
@@ -368,13 +389,14 @@ public class DistributorRegistrationService {
         AgentAccount actor = creator();
         DistributorRegistration registration = owned(id, actor);
         requireStep(!registration.getCommissions().isEmpty(), "Save the commission settings first.");
-        if (!AGREEMENT_VERSION.equals(request.agreementVersion())) {
+        String version = agreementVersion(registration.getTargetRole());
+        if (!version.equals(request.agreementVersion())) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, "The agreement has changed. Reload it and accept the current version.");
         }
         DistributorAgreement agreement = agreements.findByRegistration_Id(registration.getId()).orElseGet(() -> new DistributorAgreement(registration));
-        agreement.accept(AGREEMENT_VERSION, actor.getId(), ipAddress, userAgent, now());
+        agreement.accept(version, actor.getId(), ipAddress, userAgent, now());
         agreements.save(agreement);
-        recompute(registration, actor, "Agreement " + AGREEMENT_VERSION + " accepted");
+        recompute(registration, actor, "Agreement " + version + " accepted");
         return statusOf(registration);
     }
 
@@ -394,19 +416,20 @@ public class DistributorRegistrationService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_STATE, "Upload a profile photo before submitting."));
         DistributorVelocityLimit payout = velocity(registration, "PAYOUT");
 
-        String code = ids.nextDistributorCode();
-        OnboardDistributorRequest application = new OnboardDistributorRequest(AccountRole.DISTRIBUTOR, actor.getId(), code,
+        AccountRole role = registration.getTargetRole();
+        String code = ids.nextAccountCode(role);
+        OnboardDistributorRequest application = new OnboardDistributorRequest(role, actor.getId(), code,
                 registration.fullName(), registration.getMobile(), registration.getEmail(), registration.getBusinessAddress(),
                 "AADHAAR", kyc.getAadhaarLast4(), bank.getHolderName(), bank.getBankName(), bank.getIfsc(), bank.getAccountLast4(),
                 payout.getMaxTxn(), payout.getDailyVolume(), percent(registration, "PAYIN"), percent(registration, "PAYOUT"),
-                percent(registration, "BILL_PAYMENT"), AGREEMENT_VERSION);
+                percent(registration, "BILL_PAYMENT"), agreementVersion(role));
         OnboardingResponse created = onboarding.createPendingApplication(actor, application, photo.getContentType(), photo.getData());
         accounts.findById(created.distributorAccountId()).ifPresent(account -> account.setBusinessName(registration.getBusinessName()));
 
         DistributorRegistrationStatus previous = registration.getStatus();
         registration.submitted(code, created.distributorAccountId(), created.onboardingId(), now());
         record(registration, previous, DistributorRegistrationStatus.SUBMITTED,
-                "Submitted for Platform Admin approval as " + code, actor.getId());
+                "Submitted for Platform Admin approval as " + AccountService.label(role) + " " + code, actor.getId());
         audit.record(actor, "DIST_REG_SUBMIT", "DIST_REGISTRATION", registration.getRegistrationRef(), code);
         return new DistributorSubmitResponse(registration.getId(), code, created.distributorAccountId(), created.onboardingId(),
                 created.username(), created.initialPassword(), registration.getStatus(), registration.getSubmittedAt());
@@ -421,7 +444,7 @@ public class DistributorRegistrationService {
             record(registration, previous, registration.getStatus(),
                     event.approved() ? "Approved by Platform Admin" : "Rejected: " + event.note(), event.adminId());
             if (event.approved()) {
-                // The pay-in / pay-out velocity limits become this Distributor's own transaction limits.
+                // The pay-in / pay-out velocity limits become the new account's own transaction limits.
                 for (DistributorVelocityLimit v : registration.getVelocityLimits()) {
                     String service = LIMIT_SERVICE.get(v.getDirection());
                     TransactionLimit limit = limits.findByScopeAndAccountIdAndServiceCode("USER", event.accountId(), service)
@@ -461,9 +484,10 @@ public class DistributorRegistrationService {
 
     // ---------------------------------------------------------------- Helpers
 
-    /** Only an active Master Distributor creates or edits registrations, and always as itself. */
+    /** Any active account that can create accounts below it (not a Retailer); always as itself. */
     private AgentAccount creator() {
-        return currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR);
+        return currentActor.requireRole(AccountRole.ADMIN, AccountRole.SUPER_DISTRIBUTOR, AccountRole.MASTER_DISTRIBUTOR,
+                AccountRole.DISTRIBUTOR);
     }
 
     /** The actor's own registration, still editable. Someone else's gives 404, like the rest of the API. */
@@ -510,7 +534,7 @@ public class DistributorRegistrationService {
         }
     }
 
-    /** A Distributor's limits can't exceed what its Master Distributor is allowed itself. */
+    /** The new account's limits can't exceed what its parent is allowed itself (a Platform Admin has no own limits). */
     private void withinParent(AgentAccount parent, String direction, VelocityChecksRequest.Limits wanted) {
         limitService.effective(parent, LIMIT_SERVICE.get(direction)).ifPresent(own -> {
             if (wanted.maxTransactionLimit().compareTo(own.getMaxTxn()) > 0
@@ -603,7 +627,8 @@ public class DistributorRegistrationService {
         boolean aadhaar = kyc.map(k -> k.getAadhaarVerifiedAt() != null).orElse(false);
         boolean pan = kyc.map(k -> k.getPanVerifiedAt() != null).orElse(false);
         boolean bank = banks.findByRegistration_Id(r.getId()).map(DistributorBankDetails::complete).orElse(false);
-        boolean agreement = agreements.findByRegistration_Id(r.getId()).map(a -> AGREEMENT_VERSION.equals(a.getAgreementVersion())).orElse(false);
+        String version = agreementVersion(r.getTargetRole());
+        boolean agreement = agreements.findByRegistration_Id(r.getId()).map(a -> version.equals(a.getAgreementVersion())).orElse(false);
         return new DistributorRegistrationStatusResponse.Steps(r.contactsVerified(), r.getEmailVerifiedAt() != null,
                 r.getMobileVerifiedAt() != null, aadhaar && pan, aadhaar, pan, bank, r.getVelocityLimits().size() == 2,
                 !r.getCommissions().isEmpty(), agreement);

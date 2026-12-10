@@ -1,5 +1,6 @@
 package com.primepay.entity;
 
+import com.primepay.model.AccountRole;
 import com.primepay.model.DistributorRegistrationStatus;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -23,7 +24,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * A Distributor being registered by a Master Distributor, step by step, with the personal information of step 1.
+ * An account (Super Distributor, Master Distributor, Distributor or Retailer) being registered by the level above it,
+ * step by step, with the personal information of step 1.
  * KYC, bank, agreement and photo are separate rows (restricted, sensitive data); velocity limits and commission
  * settings are owned collections. On submit it is linked to the created account and onboarding application.
  */
@@ -39,10 +41,15 @@ public class DistributorRegistration extends AuditableEntity {
     @Column(name = "registration_ref", nullable = false, unique = true, length = 30)
     private String registrationRef;
 
-    /** The Master Distributor the new Distributor sits under: always the signed-in creator, never a client value. */
+    /** The account the new one sits under: always the signed-in creator, never a client value. */
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "parent_account_id", nullable = false)
     private AgentAccount parent;
+
+    /** The role the new account gets on submit; fixed when the registration starts. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "target_role", nullable = false, length = 32)
+    private AccountRole targetRole;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
@@ -102,8 +109,13 @@ public class DistributorRegistration extends AuditableEntity {
     private List<DistributorCommissionSetting> commissions = new ArrayList<>();
 
     public DistributorRegistration(String registrationRef, AgentAccount parent) {
+        this(registrationRef, parent, AccountRole.DISTRIBUTOR);
+    }
+
+    public DistributorRegistration(String registrationRef, AgentAccount parent, AccountRole targetRole) {
         this.registrationRef = registrationRef;
         this.parent = parent;
+        this.targetRole = targetRole;
         this.status = DistributorRegistrationStatus.DRAFT;
     }
 

@@ -1,5 +1,6 @@
 package com.primepay.controller;
 
+import com.primepay.model.AccountRole;
 import com.primepay.model.AgreementAcceptanceRequest;
 import com.primepay.model.AgreementDocumentResponse;
 import com.primepay.model.ApiResponse;
@@ -36,7 +37,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Step-by-step Distributor registration by a Master Distributor. Step 1 creates the registration and returns its id;
+ * Step-by-step registration of a Super Distributor, Master Distributor, Distributor or Retailer by the level above it
+ * (the role is chosen in step 1). Step 1 creates the registration and returns its id;
  * every later step is addressed by that id. All verifications are simulated (see DistributorRegistrationService).
  */
 @RestController
@@ -133,8 +135,8 @@ public class DistributorRegistrationController {
     // Step 5: agreement and submit
 
     @GetMapping("/agreement")
-    public ApiResponse<AgreementDocumentResponse> agreement() {
-        return ApiResponse.ok(registrations.agreement());
+    public ApiResponse<AgreementDocumentResponse> agreement(@RequestParam(required = false) AccountRole role) {
+        return ApiResponse.ok(registrations.agreement(role));
     }
 
     @PostMapping("/{id}/agreement")

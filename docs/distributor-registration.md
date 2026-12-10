@@ -5,6 +5,26 @@ work survives a page reload or a switch of device. On submit, the registration b
 account plus onboarding application. A Platform Admin then approves it on the existing **Onboarding approvals** page.
 Nothing is ever approved automatically.
 
+> **Update (change 032): every role, not only Distributor.** The same five steps now register any account below the
+> creator, and the screen is the **Add user** page (`/distributors/register`):
+>
+> | Signed in as | Can register |
+> |---|---|
+> | Platform Admin | Super Distributor, Master Distributor, Distributor, Retailer |
+> | Super Distributor | Master Distributor, Distributor, Retailer |
+> | Master Distributor | Distributor, Retailer |
+> | Distributor | Retailer |
+> | Retailer | no one |
+>
+> - Step 1 takes `"role"` in the `request` part (default `DISTRIBUTOR`); it is stored as `target_role` and can't be
+>   changed later. A role at or above the creator's own, or `ADMIN`, is refused with 403.
+> - Each role has its own agreement: `GET /api/v1/distributors/agreement?role=RETAILER` returns `RETAILER-V1`, and so on.
+> - The new account ID is prefixed by role from the same sequence: `SD-6xxxxx`, `MD-6xxxxx`, `DT-6xxxxx`, `RT-6xxxxx`.
+> - Approval, limits on approval, and every check below are unchanged. The older one-page wizard
+>   (`/distributors/onboard`) is kept only for adding another Platform Admin.
+>
+> Where this guide says "Master Distributor" and "Distributor", read "creator" and "new account".
+
 > **Every identity check is simulated in this phase.** No email, SMS, Aadhaar (UIDAI), PAN or bank service is called.
 > Simulated records carry `verification_mode = SIMULATED`, and API messages say "(simulated)". The real providers plug
 > in behind the interfaces described in [Simulated verification](#simulated-verification).

@@ -80,9 +80,18 @@ class DistributorRegistrationFlowTest {
     }
 
     @Test @Order(2)
-    void onlyAMasterDistributorCanStartAndInvalidDataIsRefused() throws Exception {
-        call(personalInfo(personal("Ravi", "ravi.dt@example.com", "9876501001"), png()), sd, 403);
-        call(personalInfo(personal("Ravi", "ravi.dt@example.com", "9876501001"), png()), admin, 403);
+    void eachLevelRegistersOnlyTheRolesBelowItAndInvalidDataIsRefused() throws Exception {
+        // A Master Distributor can't register its own level or above; a Platform Admin is never registered here.
+        call(personalInfo(personalAs("Ravi", "ravi.dt@example.com", "9876501001", "SUPER_DISTRIBUTOR"), png()), md, 403);
+        call(personalInfo(personalAs("Ravi", "ravi.dt@example.com", "9876501001", "MASTER_DISTRIBUTOR"), png()), md, 403);
+        call(personalInfo(personalAs("Ravi", "ravi.dt@example.com", "9876501001", "ADMIN"), png()), admin, 403);
+        // A Super Distributor registers a Master Distributor through the same steps, with its own agreement.
+        JsonNode mdReg = call(personalInfo(personalAs("Meena", "meena.md@example.com", "9876502001", "MASTER_DISTRIBUTOR"), png()), sd, 201);
+        assertThat(mdReg.at("/data/role").asText()).isEqualTo("MASTER_DISTRIBUTOR");
+        assertThat(call(get(API + "/agreement?role=MASTER_DISTRIBUTOR"), sd, 200).at("/data/version").asText()).isEqualTo("MASTER-DISTRIBUTOR-V1");
+        // A Platform Admin can register a Retailer directly.
+        JsonNode rtReg = call(personalInfo(personalAs("Rani", "rani.rt@example.com", "9876503001", "RETAILER"), png()), admin, 201);
+        assertThat(rtReg.at("/data/role").asText()).isEqualTo("RETAILER");
         call(personalInfo(personal("Ravi", "not-an-email", "9876501001"), png()), md, 400);
         call(personalInfo(personal("Ravi", "ravi.dt@example.com", "12345"), png()), md, 400);
         call(personalInfo(personal("Ravi", "ravi.dt@example.com", "9876501001"),
@@ -236,6 +245,10 @@ class DistributorRegistrationFlowTest {
         return """
                 {"firstName":"%s","lastName":"Kumar","email":"%s","mobile":"%s","alternateMobile":"9876509999",
                  "businessName":"Ravi Telecom","businessAddress":"4-12 Station Road, Secunderabad 500003"}""".formatted(first, email, mobile);
+    }
+
+    private static String personalAs(String first, String email, String mobile, String role) {
+        return personal(first, email, mobile).replace("}", ",\"role\":\"" + role + "\"}");
     }
 
     private static String kyc(String aadhaar, String pan) {

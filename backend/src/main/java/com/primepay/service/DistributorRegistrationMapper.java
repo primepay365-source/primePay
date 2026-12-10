@@ -17,7 +17,7 @@ final class DistributorRegistrationMapper {
     }
 
     static DistributorRegistrationSummary summary(DistributorRegistration r) {
-        return new DistributorRegistrationSummary(r.getId(), r.getRegistrationRef(), r.fullName(), r.getBusinessName(),
+        return new DistributorRegistrationSummary(r.getId(), r.getRegistrationRef(), r.getTargetRole(), r.fullName(), r.getBusinessName(),
                 ContactNormalizer.maskMobile(r.getMobile()), ContactNormalizer.maskEmail(r.getEmail()), r.getStatus(),
                 r.getDistributorCode(), r.getParent().getAccountCode(), r.getCreatedAt(), r.getSubmittedAt());
     }
@@ -43,7 +43,7 @@ final class DistributorRegistrationMapper {
                 .toList();
         DistributorRegistrationDetails.Agreement agreementView = agreement == null ? null
                 : new DistributorRegistrationDetails.Agreement(agreement.getAgreementVersion(), agreement.getAcceptedAt());
-        return new DistributorRegistrationDetails(r.getId(), r.getRegistrationRef(), r.getStatus(), r.getParent().getId(),
+        return new DistributorRegistrationDetails(r.getId(), r.getRegistrationRef(), r.getTargetRole(), r.getStatus(), r.getParent().getId(),
                 r.getParent().getAccountCode(), personal, kycView, bankView, velocity, commissions, agreementView,
                 r.getDistributorCode(), r.getAccountId(), r.getOnboardingId(), r.getCreatedAt(), r.getCreatedBy(),
                 r.getUpdatedAt(), r.getUpdatedBy(), r.getSubmittedAt(), r.getDecidedAt(), r.getDecisionNote());

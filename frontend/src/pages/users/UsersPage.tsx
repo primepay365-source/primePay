@@ -101,7 +101,7 @@ export function UsersPage() {
           <>
             <Button variant="outlined" color="inherit" onClick={() => api.download('/users/export.csv', 'primepay-users.csv', { role, status, q: query })}>Export CSV</Button>
             {/* Every user is created through the full onboarding wizard (KYC, bank, agreement), then approved. */}
-            {CREATABLE[user.role].length > 0 && <Button variant="contained" component={RouterLink} to="/distributors/onboard">Add user</Button>}
+            {CREATABLE[user.role].length > 0 && <Button variant="contained" component={RouterLink} to="/distributors/register">Add user</Button>}
           </>
         }
       />

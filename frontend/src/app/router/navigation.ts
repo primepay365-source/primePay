@@ -45,10 +45,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'approvals', label: (r) => (r === 'ADMIN' ? 'Approvals' : 'My applications'), path: '/approvals', icon: FactCheckOutlined, roles: NETWORK },
   { key: 'hierarchy', label: 'Hierarchy', path: '/hierarchy', icon: AccountTreeOutlined, roles: NETWORK },
   { key: 'teamBusiness', label: 'Team business', path: '/team-business', icon: InsightsOutlined, roles: NETWORK },
-  // Create any user through the full onboarding wizard; every creator role (not Retailer) can reach it.
-  { key: 'onboarding', label: 'Add user', path: '/distributors/onboard', icon: PersonAddAltOutlined, roles: NETWORK },
+  // Every user below Platform Admin is added through the step-by-step registration (KYC, bank, limits, agreement).
+  { key: 'registerDistributor', label: 'Add user', path: '/distributors/register', icon: PersonAddAltOutlined, roles: NETWORK },
+  // The older one-page wizard is kept only for adding another Platform Admin.
+  { key: 'onboarding', label: 'Add Platform Admin', path: '/distributors/onboard', icon: HowToRegOutlined, roles: ['ADMIN'] },
   // Master Distributors register Distributors step by step (Aadhaar, PAN, bank checks; saved on the server).
-  { key: 'registerDistributor', label: 'Register Distributor', path: '/distributors/register', icon: HowToRegOutlined, roles: ['MASTER_DISTRIBUTOR'] },
   { key: 'bills', label: 'Bill payments', path: '/bills', icon: CreditCardOutlined, roles: BUSINESS },
   { key: 'qr', label: 'Collect by QR', path: '/qr', icon: QrCode2Outlined, roles: BUSINESS },
   { key: 'addFunds', label: 'Add funds', path: '/add-funds', icon: AddCardOutlined, roles: BUSINESS },

@@ -10,7 +10,7 @@ import java.util.List;
  * carries its mode (SIMULATED until a real provider is integrated).
  */
 public record DistributorRegistrationDetails(
-        Long id, String registrationRef, DistributorRegistrationStatus status,
+        Long id, String registrationRef, AccountRole role, DistributorRegistrationStatus status,
         Long parentAccountId, String parentAccountCode,
         Personal personal, Kyc kyc, Bank bank, List<Velocity> velocityLimits, List<Commission> commissions,
         Agreement agreement, String distributorCode, Long accountId, Long onboardingId,

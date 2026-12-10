@@ -1,0 +1,2 @@
+ALTER TABLE pp_distributor_registrations DROP CONSTRAINT ck_pp_dreg_target_role;
+ALTER TABLE pp_distributor_registrations DROP COLUMN target_role;

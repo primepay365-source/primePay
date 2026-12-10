@@ -71,6 +71,10 @@ class DistributorRegistrationServiceTest {
     @Mock LimitService limitService;
     @Mock AuditService audit;
 
+    /** The roles allowed to register someone below them (a Retailer is not). */
+    static final AccountRole[] CREATORS = {AccountRole.ADMIN, AccountRole.SUPER_DISTRIBUTOR, AccountRole.MASTER_DISTRIBUTOR,
+            AccountRole.DISTRIBUTOR};
+
     DistributorRegistrationService service;
     AgentAccount master = account(10L, AccountRole.MASTER_DISTRIBUTOR);
     AgentAccount otherMaster = account(11L, AccountRole.MASTER_DISTRIBUTOR);
@@ -107,15 +111,15 @@ class DistributorRegistrationServiceTest {
     }
 
     @Test
-    void onlyAMasterDistributorCanCreate() {
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenThrow(new AccessDeniedException("Your role can't do this."));
+    void aRetailerCannotRegisterAnyone() {
+        when(currentActor.requireRole(CREATORS)).thenThrow(new AccessDeniedException("Your role can't do this."));
         assertThatThrownBy(() -> service.createPersonalInfo(personal(), png())).isInstanceOf(AccessDeniedException.class);
         verify(registrations, never()).save(any());
     }
 
     @Test
     void theParentIsAlwaysTheSignedInMasterDistributor() {
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         when(ids.registrationRef(any(LocalDate.class))).thenReturn("DREG-261209-AAAAAA");
         when(registrations.save(any())).thenAnswer(i -> {
             DistributorRegistration r = i.getArgument(0);
@@ -131,14 +135,14 @@ class DistributorRegistrationServiceTest {
 
     @Test
     void aPhotoThatIsNotReallyAnImageIsRefused() {
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         MockMultipartFile fake = new MockMultipartFile("photo", "p.png", "image/png", "<script>alert(1)</script>".getBytes());
         assertThatThrownBy(() -> service.createPersonalInfo(personal(), fake)).hasMessageContaining("JPEG, PNG or WebP");
     }
 
     @Test
     void duplicateEmailOrMobileIsRefused() {
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         when(accounts.existsByEmail("asha@example.com")).thenReturn(true);
         assertThatThrownBy(() -> service.createPersonalInfo(personal(), png()))
                 .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.DUPLICATE));
@@ -147,7 +151,7 @@ class DistributorRegistrationServiceTest {
     @Test
     void anotherMasterDistributorsRegistrationIsNotFound() {
         registration(5L, otherMaster);
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         assertThatThrownBy(() -> service.sendContactOtp(5L, DistributorOtpService.Purpose.EMAIL))
                 .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.NOT_FOUND));
     }
@@ -163,7 +167,7 @@ class DistributorRegistrationServiceTest {
     @Test
     void kycNeedsVerifiedContactsFirst() {
         registration(5L, master);
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         KycDetailsRequest kyc = new KycDetailsRequest("234567890124", "Asha Rao", LocalDate.of(1990, 1, 1), "ABCPE1234F", "Asha Rao");
         assertThatThrownBy(() -> service.saveKyc(5L, kyc)).hasMessageContaining("Verify the email and mobile");
     }
@@ -172,7 +176,7 @@ class DistributorRegistrationServiceTest {
     void aSubmittedRegistrationCannotBeChanged() {
         DistributorRegistration r = registration(5L, master);
         r.submitted("DT-600001", 99L, 77L, java.time.OffsetDateTime.now());
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         assertThatThrownBy(() -> service.updatePersonalInfo(5L, personal(), null))
                 .satisfies(e -> assertThat(((BusinessException) e).code()).isEqualTo(ErrorCode.INVALID_STATE));
     }
@@ -180,7 +184,7 @@ class DistributorRegistrationServiceTest {
     @Test
     void submitBeforeEveryStepIsDoneIsRefusedAndNamesTheNextStep() {
         registration(5L, master);
-        when(currentActor.requireRole(AccountRole.MASTER_DISTRIBUTOR)).thenReturn(master);
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
         assertThatThrownBy(() -> service.submit(5L)).hasMessageContaining("Next: verify the email address");
         verify(onboarding, never()).createPendingApplication(any(), any(), any(), any());
     }
@@ -219,5 +223,62 @@ class DistributorRegistrationServiceTest {
 
     private static Steps steps(boolean personal, boolean kyc, boolean bank, boolean velocity, boolean commission, boolean agreement) {
         return new Steps(personal, personal, personal, kyc, kyc, kyc, bank, velocity, commission, agreement);
+    }
+
+    private PersonalInformationRequest personalAs(AccountRole role) {
+        return new PersonalInformationRequest("Asha", "Rao", "asha@example.com", "98765 00001", null, "Asha Traders",
+                "12 Market Road, Hyderabad", role);
+    }
+
+    private void savesWithId() {
+        when(ids.registrationRef(any(LocalDate.class))).thenReturn("DREG-261209-BBBBBB");
+        when(registrations.save(any())).thenAnswer(i -> {
+            DistributorRegistration r = i.getArgument(0);
+            ReflectionTestUtils.setField(r, "id", 2L);
+            return r;
+        });
+        when(documents.findByRegistration_IdAndDocumentType(anyLong(), any())).thenReturn(Optional.empty());
+    }
+
+    @Test
+    void eachLevelRegistersTheRolesBelowIt() {
+        AgentAccount superDistributor = account(20L, AccountRole.SUPER_DISTRIBUTOR);
+        when(currentActor.requireRole(CREATORS)).thenReturn(superDistributor);
+        savesWithId();
+        var details = service.createPersonalInfo(personalAs(AccountRole.MASTER_DISTRIBUTOR), png());
+        assertThat(details.role()).isEqualTo(AccountRole.MASTER_DISTRIBUTOR);
+        assertThat(details.parentAccountId()).isEqualTo(20L);
+    }
+
+    @Test
+    void noOneRegistersTheirOwnLevelOrAbove() {
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
+        assertThatThrownBy(() -> service.createPersonalInfo(personalAs(AccountRole.SUPER_DISTRIBUTOR), png()))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("can't register a Super Distributor");
+        assertThatThrownBy(() -> service.createPersonalInfo(personalAs(AccountRole.MASTER_DISTRIBUTOR), png()))
+                .isInstanceOf(BusinessException.class);
+        AgentAccount admin = account(1L, AccountRole.ADMIN);
+        when(currentActor.requireRole(CREATORS)).thenReturn(admin);
+        assertThatThrownBy(() -> service.createPersonalInfo(personalAs(AccountRole.ADMIN), png()))
+                .isInstanceOf(BusinessException.class).hasMessageContaining("Platform Admin");
+        verify(registrations, never()).save(any());
+    }
+
+    @Test
+    void withoutARoleItIsADistributorRegistration() {
+        when(currentActor.requireRole(CREATORS)).thenReturn(master);
+        savesWithId();
+        assertThat(service.createPersonalInfo(personal(), png()).role()).isEqualTo(AccountRole.DISTRIBUTOR);
+    }
+
+    @Test
+    void eachRoleHasItsOwnAgreement() {
+        when(currentActor.require()).thenReturn(master);
+        var retailer = service.agreement(AccountRole.RETAILER);
+        assertThat(retailer.version()).isEqualTo("RETAILER-V1");
+        assertThat(retailer.title()).isEqualTo("PrimePay Retailer Agreement");
+        assertThat(retailer.text()).contains("The Retailer will offer");
+        assertThat(service.agreement(null).version()).isEqualTo(DistributorRegistrationService.AGREEMENT_VERSION);
+        assertThatThrownBy(() -> service.agreement(AccountRole.ADMIN)).isInstanceOf(BusinessException.class);
     }
 }

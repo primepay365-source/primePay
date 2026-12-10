@@ -1,5 +1,6 @@
 package com.primepay.service;
 
+import com.primepay.model.AccountRole;
 import com.primepay.repository.AgentAccountRepository;
 import com.primepay.repository.DistributorRegistrationRepository;
 import java.security.SecureRandom;
@@ -7,7 +8,10 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import org.springframework.stereotype.Component;
 
-/** Registration references (DREG-YYMMDD-XXXXXX) and Distributor IDs (DT-600001, from a database sequence). */
+/**
+ * Registration references (DREG-YYMMDD-XXXXXX) and account IDs from one database sequence, prefixed by role:
+ * SD-600001, MD-600002, DT-600003, RT-600004.
+ */
 @Component
 public class DistributorIdGenerator {
     private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -28,14 +32,25 @@ public class DistributorIdGenerator {
         return "DREG-" + today.format(DateTimeFormatter.ofPattern("yyMMdd")) + "-" + suffix;
     }
 
-    /** Next free Distributor ID; skips any code already taken by an account created another way. */
     public String nextDistributorCode() {
+        return nextAccountCode(AccountRole.DISTRIBUTOR);
+    }
+
+    /** Next free account ID for the role; skips any code already taken by an account created another way. */
+    public String nextAccountCode(AccountRole role) {
+        String prefix = switch (role) {
+            case SUPER_DISTRIBUTOR -> "SD-";
+            case MASTER_DISTRIBUTOR -> "MD-";
+            case DISTRIBUTOR -> "DT-";
+            case RETAILER -> "RT-";
+            case ADMIN -> throw new IllegalArgumentException("Platform Admins are not registered here");
+        };
         for (int i = 0; i < 100; i++) {
-            String code = "DT-" + registrations.nextDistributorNumber();
+            String code = prefix + registrations.nextDistributorNumber();
             if (!accounts.existsByAccountCode(code)) {
                 return code;
             }
         }
-        throw new IllegalStateException("Could not allocate a Distributor ID");
+        throw new IllegalStateException("Could not allocate an account ID");
     }
 }
