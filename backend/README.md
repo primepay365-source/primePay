@@ -3,12 +3,16 @@
 Spring Boot 3 / Java 17 modular monolith. Build with the Maven Wrapper (`mvnw` / `mvnw.cmd`), so no local Maven install is needed.
 
 ```powershell
-.\mvnw.cmd spring-boot:run        # dev profile on PostgreSQL (settings from ../.env); Liquibase migrates the schema
+.\mvnw.cmd spring-boot:run        # dev (default): PostgreSQL, seed accounts, OTP to the log; Liquibase migrates
 .\mvnw.cmd clean test             # MockMvc tests on PostgreSQL (a dedicated test database, rebuilt per run)
 .\mvnw.cmd -DskipTests package    # target/primepay-api-0.1.0-SNAPSHOT.jar
 ```
 
-PostgreSQL only. Profiles: `dev` (default; demo accounts; sign-in codes go to the log when no email/SMS provider is set), `prod` (all secrets and providers required) and `postgres` (Azure deployment tuning). All need `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` and `JWT_SECRET_BASE64`; see the root README.
+PostgreSQL only. **All configuration lives in one file: `src/main/resources/application.yml`.** It runs with no
+environment variables for local development — the only blank is the database password (set it in the yml or via
+`SPRING_DATASOURCE_PASSWORD`). The yml holds a dev profile (default: seed accounts, ephemeral JWT, OTP to the log) and
+a hardened `postgres` profile (activate with `SPRING_PROFILES_ACTIVE=postgres`) that requires a real `JWT_SECRET_BASE64`
+and `FIELD_ENCRYPTION_KEY_BASE64`. Tests use `src/test/resources/application-test.properties`.
 
 Package layout (`com.primepay`): `config`, `security`, `common` (API envelope, errors, request ID, auditing base), `auth`, `user`, `distributor`. The remaining modules are added in their phases; see [../docs/architecture.md](../docs/architecture.md).
 
