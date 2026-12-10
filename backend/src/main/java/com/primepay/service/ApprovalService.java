@@ -25,9 +25,12 @@ public class ApprovalService {
     private final UserService users;
     private final NotificationService notifications;
     private final AuditService audit;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public ApprovalService(DistributorOnboardingRepository onboardings, WalletService wallets, TransactionLimitRepository limits,
-                           UserService users, NotificationService notifications, AuditService audit) {
+                           UserService users, NotificationService notifications, AuditService audit,
+                           org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.onboardings = onboardings;
         this.wallets = wallets;
         this.limits = limits;
@@ -91,6 +94,8 @@ public class ApprovalService {
             notifications.notify(account.getId(), NotificationService.ACCOUNT, "Welcome to PrimePay",
                     "Your " + AccountService.label(account.getRole()) + " account " + account.getAccountCode() + " was approved and is now active.", "/dashboard");
         }
+        // Listeners in the same transaction, e.g. the step-by-step Distributor registration records the decision.
+        events.publishEvent(new com.primepay.model.OnboardingDecidedEvent(application.getId(), account.getId(), approve, note, admin.getId()));
         return view(application);
     }
 

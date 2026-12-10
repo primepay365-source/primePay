@@ -106,7 +106,9 @@ function readDraft(): Draft {
 export function OnboardingPage() {
   const { user } = useAuth()
   // Every role you may create, including another Platform Admin when you are one (it has no parent account).
-  const creatableRoles = user ? CREATABLE[user.role] : []
+  // A Master Distributor registers Distributors on the step-by-step page instead (Aadhaar/PAN/bank checks).
+  const mdRegistersDistributors = user?.role === 'MASTER_DISTRIBUTOR'
+  const creatableRoles = user ? CREATABLE[user.role].filter((r) => !(mdRegistersDistributors && r === 'DISTRIBUTOR')) : []
   const [role, setRole] = useState<Role>(() => {
     const saved = sessionStorage.getItem(ROLE_KEY) as Role | null
     return saved && creatableRoles.includes(saved) ? saved : creatableRoles.find((r) => r !== 'ADMIN') ?? creatableRoles[0] ?? 'RETAILER'
@@ -294,6 +296,11 @@ export function OnboardingPage() {
   return (
     <>
       <PageHeader eyebrow="Network · add a user" title={`Onboard a ${ROLE_LABELS[role]}`} subtitle="Every user is created through these steps and starts as Pending approval. KYC and bank numbers are never saved in the draft." />
+      {mdRegistersDistributors && (
+        <Alert severity="info" action={<Button color="inherit" size="small" component={RouterLink} to="/distributors/register">Register Distributor</Button>}>
+          To add a Distributor, use <b>Register Distributor</b>: it checks Aadhaar, PAN and the bank account, and saves each step as you go.
+        </Alert>
+      )}
       <Box component="ol" aria-label="Onboarding steps" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 1.25 }}>
         {STEPS.map((label, i) => {
           const isDone = i < step && stepProblems[i].length === 0

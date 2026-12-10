@@ -1,0 +1,9 @@
+DROP TABLE pp_distributor_registration_history;
+DROP TABLE pp_distributor_documents;
+DROP TABLE pp_distributor_agreements;
+DROP TABLE pp_distributor_commissions;
+DROP TABLE pp_distributor_velocity_limits;
+DROP TABLE pp_distributor_bank;
+DROP TABLE pp_distributor_kyc;
+DROP TABLE pp_distributor_registrations;
+DROP SEQUENCE pp_distributor_code_seq;

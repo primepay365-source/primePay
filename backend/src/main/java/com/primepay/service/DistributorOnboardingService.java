@@ -108,7 +108,19 @@ public class DistributorOnboardingService {
         } catch (IOException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Could not read the uploaded photo", exception);
         }
+        OnboardingResponse response = createPendingApplication(actor, request, photo.getContentType().toLowerCase(Locale.ROOT), image);
+        otpService.consume(actor.getId(), request.mobile(), request.email());
+        return response;
+    }
 
+    /**
+     * Creates the account (PENDING_APPROVAL), its onboarding application and the notifications, from an already
+     * validated and contact-verified request. Shared by the Add user wizard and the step-by-step Distributor
+     * registration; callers must run it inside their transaction.
+     */
+    @Transactional
+    public OnboardingResponse createPendingApplication(AgentAccount actor, OnboardDistributorRequest request,
+                                                       String photoContentType, byte[] image) {
         String accountCode = request.accountCode().trim();
         String username = accountCode.toLowerCase(Locale.ROOT);
         String initialPassword = generateInitialPassword();
@@ -129,10 +141,9 @@ public class DistributorOnboardingService {
                 account,
                 actor,
                 request,
-                photo.getContentType().toLowerCase(Locale.ROOT),
+                photoContentType,
                 image,
                 OffsetDateTime.now()));
-        otpService.consume(actor.getId(), request.mobile(), request.email());
         notifySubmitted(actor, account, request.role());
         return OnboardingResponse.from(onboarding, initialPassword);
     }

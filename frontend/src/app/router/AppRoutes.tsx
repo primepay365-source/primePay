@@ -7,6 +7,7 @@ import { CommissionRulesPage } from '../../pages/commissions/CommissionRulesPage
 import { CommissionStatementPage } from '../../pages/commissions/CommissionStatementPage'
 import { DashboardPage } from '../../pages/dashboard/DashboardPage'
 import { ApprovalsPage } from '../../pages/distributors/ApprovalsPage'
+import { DistributorRegistrationPage } from '../../pages/distributors/DistributorRegistrationPage'
 import { OnboardingPage } from '../../pages/distributors/OnboardingPage'
 import { HierarchyPage } from '../../pages/hierarchy/HierarchyPage'
 import { NotFoundPage } from '../../pages/NotFoundPage'
@@ -49,6 +50,8 @@ export function AppRoutes() {
         <Route path="/hierarchy" element={only('hierarchy', <HierarchyPage />)} />
         <Route path="/team-business" element={only('teamBusiness', <TeamBusinessPage />)} />
         <Route path="/distributors/onboard" element={only('onboarding', <OnboardingPage />)} />
+        <Route path="/distributors/register" element={only('registerDistributor', <DistributorRegistrationPage />)} />
+        <Route path="/distributors/register/:id" element={only('registerDistributor', <DistributorRegistrationPage />)} />
         <Route path="/wallet" element={only('wallet', <WalletPage />)} />
         <Route path="/wallet/transfer" element={<Navigate to="/add-funds" replace />} />
         <Route path="/bills" element={only('bills', <BillPaymentPage />)} />

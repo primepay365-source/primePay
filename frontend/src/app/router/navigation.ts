@@ -10,6 +10,7 @@ import DashboardOutlined from '@mui/icons-material/DashboardOutlined'
 import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined'
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined'
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined'
+import HowToRegOutlined from '@mui/icons-material/HowToRegOutlined'
 import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined'
 import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined'
 import PercentOutlined from '@mui/icons-material/PercentOutlined'
@@ -46,6 +47,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'teamBusiness', label: 'Team business', path: '/team-business', icon: InsightsOutlined, roles: NETWORK },
   // Create any user through the full onboarding wizard; every creator role (not Retailer) can reach it.
   { key: 'onboarding', label: 'Add user', path: '/distributors/onboard', icon: PersonAddAltOutlined, roles: NETWORK },
+  // Master Distributors register Distributors step by step (Aadhaar, PAN, bank checks; saved on the server).
+  { key: 'registerDistributor', label: 'Register Distributor', path: '/distributors/register', icon: HowToRegOutlined, roles: ['MASTER_DISTRIBUTOR'] },
   { key: 'bills', label: 'Bill payments', path: '/bills', icon: CreditCardOutlined, roles: BUSINESS },
   { key: 'qr', label: 'Collect by QR', path: '/qr', icon: QrCode2Outlined, roles: BUSINESS },
   { key: 'addFunds', label: 'Add funds', path: '/add-funds', icon: AddCardOutlined, roles: BUSINESS },

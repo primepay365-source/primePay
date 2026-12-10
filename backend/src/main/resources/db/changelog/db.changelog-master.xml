@@ -255,4 +255,12 @@
         </rollback>
     </changeSet>
 
+    <!-- 031: scripts/031-create-distributor-registration-tables.sql (step-by-step Distributor registration) -->
+    <changeSet id="031" author="primepay">
+        <sqlFile path="scripts/031-create-distributor-registration-tables.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        <rollback>
+            <sqlFile path="scripts/rollback/031-create-distributor-registration-tables-rollback.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

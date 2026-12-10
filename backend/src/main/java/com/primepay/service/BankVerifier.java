@@ -18,7 +18,8 @@ public interface BankVerifier {
 
     @Component
     class MockBankVerifier implements BankVerifier {
-        private static final Map<String, String> BANKS = Map.ofEntries(
+        /** Bank names by IFSC prefix (simulation data, also used by the simulated IFSC lookup). */
+        static final Map<String, String> BANKS = Map.ofEntries(
                 Map.entry("HDFC", "HDFC Bank"), Map.entry("ICIC", "ICICI Bank"), Map.entry("SBIN", "State Bank of India"),
                 Map.entry("UTIB", "Axis Bank"), Map.entry("KKBK", "Kotak Mahindra Bank"), Map.entry("PUNB", "Punjab National Bank"),
                 Map.entry("BARB", "Bank of Baroda"), Map.entry("CNRB", "Canara Bank"), Map.entry("FDRL", "Federal Bank"),

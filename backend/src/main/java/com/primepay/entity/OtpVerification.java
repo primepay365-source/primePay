@@ -78,6 +78,16 @@ public class OtpVerification {
         return otp;
     }
 
+    /** A code for another purpose (e.g. Distributor registration contacts), addressed by {@code challengeRef}. */
+    public static OtpVerification forChallenge(Long accountId, String purpose, String challengeRef, String channel,
+                                               String destinationMasked, String codeHash, OffsetDateTime expiresAt) {
+        OtpVerification otp = new OtpVerification(accountId, purpose, codeHash, expiresAt);
+        otp.challengeRef = challengeRef;
+        otp.channel = channel;
+        otp.destinationMasked = destinationMasked;
+        return otp;
+    }
+
     public boolean usable(OffsetDateTime now, int maxAttempts) {
         return consumedAt == null && expiresAt.isAfter(now) && attempts < maxAttempts;
     }
