@@ -28,6 +28,10 @@ public class Biller {
     @Column(nullable = false, length = 30)
     private String category;
 
+    /** BILL (pay a due bill) or RECHARGE (prepaid top-up, customer-chosen amount). Separates the two pickers. */
+    @Column(name = "service_type", nullable = false, length = 20)
+    private String serviceType = "BILL";
+
     @Column(name = "biller_code", nullable = false, unique = true, length = 30)
     private String billerCode;
 

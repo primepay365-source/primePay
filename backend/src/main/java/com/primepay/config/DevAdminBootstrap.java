@@ -10,6 +10,8 @@ import com.primepay.repository.AgentAccountRepository;
 import com.primepay.service.AddFundsService;
 import com.primepay.service.BeneficiaryService;
 import com.primepay.service.BillPaymentService;
+import com.primepay.service.FundRequestService;
+import com.primepay.service.ReversalService;
 import com.primepay.service.TransferService;
 import com.primepay.service.UserService;
 import java.math.BigDecimal;
@@ -50,6 +52,8 @@ public class DevAdminBootstrap implements ApplicationRunner {
     private final AddFundsService addFunds;
     private final BeneficiaryService beneficiaries;
     private final BillPaymentService bills;
+    private final FundRequestService fundRequests;
+    private final ReversalService reversals;
     private final TransactionTemplate tx;
     private final String username;
     private final String configuredPassword;
@@ -65,6 +69,8 @@ public class DevAdminBootstrap implements ApplicationRunner {
             AddFundsService addFunds,
             BeneficiaryService beneficiaries,
             BillPaymentService bills,
+            FundRequestService fundRequests,
+            ReversalService reversals,
             TransactionTemplate tx,
             @Value("${app.dev.bootstrap.username:admin@primepay.local}") String username,
             @Value("${app.dev.bootstrap.password:}") String configuredPassword,
@@ -78,6 +84,8 @@ public class DevAdminBootstrap implements ApplicationRunner {
         this.addFunds = addFunds;
         this.beneficiaries = beneficiaries;
         this.bills = bills;
+        this.fundRequests = fundRequests;
+        this.reversals = reversals;
         this.tx = tx;
         this.username = username.trim().toLowerCase(Locale.ROOT);
         this.configuredPassword = configuredPassword;
@@ -92,12 +100,25 @@ public class DevAdminBootstrap implements ApplicationRunner {
         tx.executeWithoutResult(status -> ensureAdmin("LOCAL-ADMIN-002", "Second Admin (checker)", "admin2@primepay.local", seedPassword, printed));
 
         if (seedSampleData && accounts.findByAccountCode("PP-SD-1001").isEmpty()) {
-            AgentAccount sd = create(admin, "PP-SD-1001", "Rohan Mehta", AccountRole.SUPER_DISTRIBUTOR, "super@primepay.local", "Mehta Payments", printed);
-            AgentAccount md = create(sd, "PP-MD-2014", "Meera Iyer", AccountRole.MASTER_DISTRIBUTOR, "master@primepay.local", "Shree Ganesh Traders", printed);
-            AgentAccount dt = create(md, "PP-DT-3307", "Arjun Rao", AccountRole.DISTRIBUTOR, "distributor@primepay.local", "Om Sai Distributors", printed);
-            AgentAccount rt = create(dt, "PP-RT-48210", "Priya Nair", AccountRole.RETAILER, "retailer@primepay.local", "City Mobile Point", printed);
-            create(dt, "PP-RT-48177", "Vikram Singh", AccountRole.RETAILER, "retailer2@primepay.local", "Lakshmi Kirana", printed);
-            seedActivity(admin, sd, md, dt, rt);
+            // Branch A: Super 1 -> Master 1 -> two Distributors, each with Retailers.
+            AgentAccount sd1 = create(admin, "PP-SD-1001", "Rohan Mehta", AccountRole.SUPER_DISTRIBUTOR, "super@primepay.local", "Mehta Payments", printed);
+            AgentAccount md1 = create(sd1, "PP-MD-2014", "Meera Iyer", AccountRole.MASTER_DISTRIBUTOR, "master@primepay.local", "Shree Ganesh Traders", printed);
+            AgentAccount dt1 = create(md1, "PP-DT-3307", "Arjun Rao", AccountRole.DISTRIBUTOR, "distributor@primepay.local", "Om Sai Distributors", printed);
+            AgentAccount rt1 = create(dt1, "PP-RT-48210", "Priya Nair", AccountRole.RETAILER, "retailer@primepay.local", "City Mobile Point", printed);
+            AgentAccount rt2 = create(dt1, "PP-RT-48177", "Vikram Singh", AccountRole.RETAILER, "retailer2@primepay.local", "Lakshmi Kirana", printed);
+            AgentAccount dt2 = create(md1, "PP-DT-3308", "Sana Khan", AccountRole.DISTRIBUTOR, "distributor2@primepay.local", "Khan Digital Services", printed);
+            AgentAccount rt3 = create(dt2, "PP-RT-48301", "Deepak Verma", AccountRole.RETAILER, "retailer3@primepay.local", "Verma Mobile World", printed);
+            create(dt2, "PP-RT-48302", "Anjali Gupta", AccountRole.RETAILER, "retailer4@primepay.local", "Gupta Communications", printed);
+            // Branch B: Super 2 -> Master 2 -> two Distributors, each with Retailers.
+            AgentAccount sd2 = create(admin, "PP-SD-1002", "Kavya Reddy", AccountRole.SUPER_DISTRIBUTOR, "super2@primepay.local", "Reddy Fintech", printed);
+            AgentAccount md2 = create(sd2, "PP-MD-2015", "Rahul Nair", AccountRole.MASTER_DISTRIBUTOR, "master2@primepay.local", "Nair Traders", printed);
+            AgentAccount dt3 = create(md2, "PP-DT-3309", "Imran Qureshi", AccountRole.DISTRIBUTOR, "distributor3@primepay.local", "Qureshi Enterprises", printed);
+            create(dt3, "PP-RT-48303", "Pooja Shah", AccountRole.RETAILER, "retailer5@primepay.local", "Shah Recharge Point", printed);
+            create(dt3, "PP-RT-48304", "Karthik Menon", AccountRole.RETAILER, "retailer6@primepay.local", "Menon Mobiles", printed);
+            AgentAccount dt4 = create(md2, "PP-DT-3310", "Neha Joshi", AccountRole.DISTRIBUTOR, "distributor4@primepay.local", "Joshi Agencies", printed);
+            create(dt4, "PP-RT-48305", "Suresh Iyer", AccountRole.RETAILER, "retailer7@primepay.local", "Iyer Stores", printed);
+            create(dt4, "PP-RT-48306", "Divya Pillai", AccountRole.RETAILER, "retailer8@primepay.local", "Pillai Telecom", printed);
+            seedActivity(admin, sd1, md1, dt1, rt1, rt2, dt2, rt3);
         }
 
         logger.warn("""
@@ -135,28 +156,92 @@ public class DevAdminBootstrap implements ApplicationRunner {
         return accounts.findById(row.id()).orElseThrow();
     }
 
-    /** A little real activity through the real services: a load, transfers down the chain, payouts. */
-    private void seedActivity(AgentAccount admin, AgentAccount sd, AgentAccount md, AgentAccount dt, AgentAccount rt) {
-        try {
-            FinancialTransaction load = transfers.requestLoad(sd, new BigDecimal("1000000.00"), "NEFT", "SEEDUTR0001", key());
-            transfers.decideLoad(admin, load.getId(), true, "Seed data: bank payment matched");
-            transfers.requestLoad(sd, new BigDecimal("250000.00"), "RTGS", "SEEDUTR0002", key());
-            // Each account funds its own wallet through the (simulated) gateway; the levels above earn their margins.
-            topUp(md, new BigDecimal("200000.00"));
-            topUp(dt, new BigDecimal("100000.00"));
-            topUp(rt, new BigDecimal("50000.00"));
-            // Saved bank accounts (verified by the simulated bank), then withdrawals to them.
-            Long suresh = beneficiaries.add(rt, "123456784410", "SBIN0001234", "Suresh Kumar").beneficiary().id();
-            Long anita = beneficiaries.add(rt, "998877660921", "FDRL0001234", "Anita George").beneficiary().id();
-            Long joseph = beneficiaries.add(rt, "445566770000", "CNRB0001234", "Joseph Mathew").beneficiary().id();
-            beneficiaries.withdraw(rt, suresh, new BigDecimal("5000.00"), "IMPS", key());
-            beneficiaries.withdraw(rt, anita, new BigDecimal("12000.00"), "NEFT", key());
-            beneficiaries.withdraw(rt, joseph, new BigDecimal("3200.00"), "IMPS", key()); // simulated bank declines a/c ending 0000
+    /**
+     * A spread of real activity through the real services so every screen and report has data: loads, gateway
+     * top-ups down the chain, payouts (incl. a declined one), bill payments across categories, recharges (one
+     * pending), peer fund requests (one approved, one open), a direct transfer, and an admin reversal.
+     */
+    private void seedActivity(AgentAccount admin, AgentAccount sd1, AgentAccount md1, AgentAccount dt1,
+                              AgentAccount rt1, AgentAccount rt2, AgentAccount dt2, AgentAccount rt3) {
+        // Every step is wrapped individually so one failure (e.g. a limit hit) never blocks the rest — in
+        // particular, a failed top-up up the chain must not leave the retailers below it unfunded.
+        // Top-up amounts stay within the gateway category's per-payment cap (Education: ₹100 – ₹200,000).
+        safe("load-sd1-neft", () -> transfers.requestLoad(sd1, new BigDecimal("1000000.00"), "NEFT", "SEEDUTR0001", key()));
+        safe("load-sd1-rtgs", () -> transfers.requestLoad(sd1, new BigDecimal("250000.00"), "RTGS", "SEEDUTR0002", key()));
+        safe("topup-md1", () -> topUp(md1, new BigDecimal("180000.00")));
+        safe("topup-dt1", () -> topUp(dt1, new BigDecimal("120000.00")));
+        safe("topup-dt2", () -> topUp(dt2, new BigDecimal("100000.00")));
+        safe("topup-rt1", () -> topUp(rt1, new BigDecimal("50000.00")));
+        safe("topup-rt2", () -> topUp(rt2, new BigDecimal("40000.00")));
+        safe("topup-rt3", () -> topUp(rt3, new BigDecimal("30000.00")));
+
+        // Saved bank accounts (verified by the simulated bank), then withdrawals (a/c ending 0000 is declined).
+        // Each beneficiary + its withdrawal is its own step so a decline doesn't skip the others.
+        safe("payout-suresh", () -> {
+            Long suresh = beneficiaries.add(rt1, "123456784410", "SBIN0001234", "Suresh Kumar").beneficiary().id();
+            beneficiaries.withdraw(rt1, suresh, new BigDecimal("5000.00"), "IMPS", key());
+        });
+        safe("payout-anita", () -> {
+            Long anita = beneficiaries.add(rt1, "998877660921", "FDRL0001234", "Anita George").beneficiary().id();
+            beneficiaries.withdraw(rt1, anita, new BigDecimal("12000.00"), "NEFT", key());
+        });
+        safe("payout-joseph", () -> {
+            Long joseph = beneficiaries.add(rt1, "445566770000", "CNRB0001234", "Joseph Mathew").beneficiary().id();
+            beneficiaries.withdraw(rt1, joseph, new BigDecimal("3200.00"), "IMPS", key());
+        });
+
+        // Bill payments: a credit card bill and an electricity bill (by consumer number).
+        safe("bill-creditcard", () -> {
             Long hdfc = bills.billers("CREDIT_CARD").get(0).id();
-            bills.pay(rt, bills.fetch(rt, hdfc, "4321", "9876543210").fetchRef(), new BigDecimal("2500.00"), key());
+            bills.pay(rt1, bills.fetch(rt1, hdfc, "4321", "9876543210").fetchRef(), new BigDecimal("2500.00"), key());
+        });
+        safe("bill-electricity", () -> {
+            Long power = billerIdByCode(bills.billers("ELECTRICITY"), "EL-TSSPDCL");
+            if (power != null) {
+                bills.pay(rt2, bills.fetchByConsumer(rt2, power, "100000001").fetchRef(), new BigDecimal("1450.00"), key());
+            }
+        });
+
+        // Recharges: one success, one left PENDING (awaiting operator confirmation).
+        safe("recharge-rt1", () -> {
+            Long airtel = firstRechargeBiller("MOBILE_PREPAID");
+            if (airtel != null) bills.rechargePay(rt1, airtel, "9000000011", new BigDecimal("239.00"), key());
+        });
+        safe("recharge-rt3", () -> {
+            Long airtel = firstRechargeBiller("MOBILE_PREPAID");
+            if (airtel != null) bills.rechargePay(rt3, airtel, "9000000013", new BigDecimal("299.00"), key());
+        });
+
+        // Peer fund requests: one approved (money moves), one left OPEN for the approver to action.
+        safe("fund-request-approved", () -> {
+            FundRequestService.FundRequestView approved = fundRequests.create(rt1, new BigDecimal("5000.00"), "Float for the day");
+            fundRequests.approve(dt1, approved.id());
+        });
+        safe("fund-request-open", () -> fundRequests.create(rt3, new BigDecimal("3000.00"), "Need working balance"));
+
+        // A direct parent -> child transfer, and a second transfer reversed by the admin (demo of a reversal).
+        safe("transfer-dt1-rt2", () -> transfers.transferToChild(dt1, rt2.getId(), new BigDecimal("2000.00"), key()));
+        safe("transfer-and-reversal", () -> {
+            FinancialTransaction toReverse = transfers.transferToChild(dt2, rt3.getId(), new BigDecimal("1500.00"), key());
+            reversals.reverse(admin, toReverse.getId(), "Seed: demonstrating a reversal");
+        });
+    }
+
+    private void safe(String step, Runnable action) {
+        try {
+            action.run();
         } catch (RuntimeException e) {
-            logger.warn("DEV ONLY: sample activity could not be created: {}", e.getMessage());
+            logger.warn("DEV ONLY: seed step '{}' skipped: {}", step, e.getMessage());
         }
+    }
+
+    private Long billerIdByCode(List<BillPaymentService.BillerView> list, String code) {
+        return list.stream().filter(b -> code.equals(b.code())).map(BillPaymentService.BillerView::id).findFirst().orElse(null);
+    }
+
+    private Long firstRechargeBiller(String category) {
+        List<BillPaymentService.BillerView> list = bills.rechargeBillers(category);
+        return list.isEmpty() ? null : list.get(0).id();
     }
 
     private void topUp(AgentAccount account, BigDecimal amount) {

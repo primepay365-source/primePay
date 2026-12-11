@@ -7,6 +7,7 @@ public enum TxnType {
     WALLET_DEBIT("PPT", "Wallet debit"),
     PAYOUT("PPP", "Withdraw (payout)"),
     BILL_PAYMENT("PPB", "Bill payment"),
+    RECHARGE("PPG", "Recharge"),
     ADD_FUNDS("PPI", "Add funds"),
     REFUND("PPF", "Refund"),
     REVERSAL("PPR", "Reversal"),

@@ -264,17 +264,30 @@ export interface Application {
   role: Role
   submittedBy: string
   mobile: string
+  alternateMobile: string | null
   email: string
+  dateOfBirth: string | null
   address: string
-  kycDocumentType: string
-  kycLastFour: string
+  nameOnAadhaar: string | null
+  aadhaarLastFour: string | null
+  nameOnPan: string | null
+  panLastFour: string | null
   bankAccountHolder: string
   bankName: string
   bankIfsc: string
   bankAccountLastFour: string
-  velocityPerTransaction: number
-  velocityDaily: number
+  velocityPayinPerTxn: number
+  velocityPayinDaily: number
+  velocityPayoutPerTxn: number
+  velocityPayoutDaily: number
+  commissionPayin: number
   commissionPayout: number
+  commissionBillPayment: number
+  mobileVerified: boolean
+  emailVerified: boolean
+  aadhaarVerified: boolean
+  panVerified: boolean
+  ifscVerified: boolean
   agreementVersion: string
   agreementAcceptedAt: string
   status: 'SUBMITTED' | 'APPROVED' | 'REJECTED'
