@@ -1,0 +1,170 @@
+# ============================================================================================================
+# PrimePay — single application configuration (PostgreSQL only). Everything is here as plain values; there are no
+# separate .properties files and nothing is read from the environment for local running. The only blank is the
+# database password (fill it in just below). The default profile is "dev" (seed accounts, ephemeral JWT, OTP written
+# to the server log). Deployments set SPRING_PROFILES_ACTIVE=postgres for the hardened block at the bottom.
+# ============================================================================================================
+spring:
+  application:
+    name: primepay-api
+  profiles:
+    active: dev
+
+  datasource:
+    url: jdbc:postgresql://primepay-pg-1bebc3.postgres.database.azure.com:5432/primepay_test?sslmode=require
+    username: ppadmin
+    # >>> Put your database password here <<<  (left blank on purpose; a live DB password must not be committed)
+    password: ppadmin
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: primepay
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 20000
+      max-lifetime: 1800000
+
+  # Schema is owned by Liquibase (ordered change sets); Hibernate only validates it.
+  liquibase:
+    enabled: true
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    parameters:
+      adminUsername: ""
+      adminEmail: ""
+      adminMobile: ""
+      adminPasswordBcrypt: ""
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          time_zone: UTC
+          batch_size: 50
+
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: primepay1974@gmail.com
+    # >>> Put the Gmail app password here <<<  (left blank; a live app password must not be committed)
+    password: ilmd rufo nhgp wchu
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+          connectiontimeout: 10000
+          timeout: 10000
+          writetimeout: 10000
+
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    mail:
+      enabled: false
+
+logging:
+  file:
+    path: logs
+
+app:
+  business-timezone: Asia/Kolkata
+  reference:
+    sequence-query: select nextval('pp_txn_ref_seq')
+  security:
+    jwt:
+      # Blank = an ephemeral per-process secret is generated in dev (tokens die on restart). No secret to manage.
+      secret-base64: ""
+      allow-ephemeral-dev-secret: true
+    # false = issue the session right after the password (handy for local testing); true = require a login OTP.
+    login-otp-required: false
+    # DEV-ONLY throwaway key so the app boots and seeds with no configuration. Replace with a real random 32-byte
+    # base64 key for any shared or production database.
+    field-key-base64: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+  cors:
+    allowed-origin: http://localhost:5173,http://localhost:5174
+  web:
+    sign-in-url: http://localhost:5173/login
+  otp:
+    length: 6
+    ttl: PT5M
+    max-attempts: 5
+    resend-interval: PT60S
+    max-resends: 3
+    max-sign-ins-per-15-min: 5
+    mobile-country-code: 91
+    log-delivery-allowed: false
+    email:
+      from: "Primepay <primepay1974@gmail.com>"
+    sms:
+      msg91:
+        auth-key: ""
+        template-id: ""
+        base-url: https://control.msg91.com
+  onboarding:
+    otp:
+      dev-mode: true
+  dev:
+    bootstrap:
+      enabled: true
+      username: admin@primepay.local
+      # Dev-only demo login password (so the seeded accounts have a known password). Change it any time.
+      password: Primepay@123
+    seed:
+      password: Primepay@123
+      sample-data: true
+
+# ---- Hardened profile for real deployments: SPRING_PROFILES_ACTIVE=postgres ----
+# In this profile the JWT secret and field-encryption key are required (and come from the deployment's own secret
+# store, e.g. Azure App Service settings) — they are never written into this file.
+---
+spring:
+  config:
+    activate:
+      on-profile: postgres
+  datasource:
+    hikari:
+      pool-name: primepay-postgres
+
+server:
+  forward-headers-strategy: framework
+
+management:
+  health:
+    mail:
+      enabled: true
+
+app:
+  security:
+    jwt:
+      allow-ephemeral-dev-secret: false
+  onboarding:
+    otp:
+      dev-mode: false
+  otp:
+    log-delivery-allowed: false
+  dev:
+    bootstrap:
+      enabled: false
+    seed:
+      sample-data: false

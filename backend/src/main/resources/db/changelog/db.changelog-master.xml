@@ -1,14 +1,183 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<databaseChangeLog
-        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
-        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
-        https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd">
+<!--
+  PrimePay database migrations (PostgreSQL): one changelog, one change set per SQL script.
+  Flow: db.changelog-master.xml -> change set NNN -> scripts/NNN-name.sql -> PostgreSQL.
+  All SQL (tables, indexes, seed rows) lives in scripts/. Liquibase records each change set in DATABASECHANGELOG
+  and serialises runs with DATABASECHANGELOGLOCK. Change sets are forward-only (no rollback blocks).
 
-    <include file="001-create-agent-account.sql" relativeToChangelogFile="true"/>
-    <include file="001-create-agent-account-h2.sql" relativeToChangelogFile="true"/>
-    <include file="002-create-account-user-h2.sql" relativeToChangelogFile="true"/>
-    <include file="002-create-account-user-oracle.sql" relativeToChangelogFile="true"/>
-    <include file="003-create-distributor-onboarding-h2.sql" relativeToChangelogFile="true"/>
-    <include file="003-create-distributor-onboarding-oracle.sql" relativeToChangelogFile="true"/>
+  To change the schema: add scripts/NNN-name.sql and a change set with id="NNN" at the end of this file. Never edit
+  a script or change set that has already run on a shared database.
+-->
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    https://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.29.xsd"
+    logicalFilePath="db/changelog/db.changelog-master.xml">
+
+    <!-- 001: scripts/001-create-agent-account-table.sql -->
+    <changeSet id="001" author="primepay">
+        <sqlFile path="scripts/001-create-agent-account-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 002: scripts/002-create-account-user-table.sql -->
+    <changeSet id="002" author="primepay">
+        <sqlFile path="scripts/002-create-account-user-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 003: scripts/003-create-distributor-onboarding-table.sql -->
+    <changeSet id="003" author="primepay">
+        <sqlFile path="scripts/003-create-distributor-onboarding-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 004: scripts/004-create-user-status-history-table.sql -->
+    <changeSet id="004" author="primepay">
+        <sqlFile path="scripts/004-create-user-status-history-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 005: scripts/005-create-audit-logs-table.sql -->
+    <changeSet id="005" author="primepay">
+        <sqlFile path="scripts/005-create-audit-logs-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 006: scripts/006-create-notifications-table.sql -->
+    <changeSet id="006" author="primepay">
+        <sqlFile path="scripts/006-create-notifications-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 007: scripts/007-create-otp-verifications-table.sql -->
+    <changeSet id="007" author="primepay">
+        <sqlFile path="scripts/007-create-otp-verifications-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 008: scripts/008-create-service-master-table.sql -->
+    <changeSet id="008" author="primepay">
+        <sqlFile path="scripts/008-create-service-master-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 009: scripts/009-create-wallets-table.sql -->
+    <changeSet id="009" author="primepay">
+        <sqlFile path="scripts/009-create-wallets-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 010: scripts/010-create-transactions-table.sql -->
+    <changeSet id="010" author="primepay">
+        <sqlFile path="scripts/010-create-transactions-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 011: scripts/011-create-wallet-ledger-table.sql -->
+    <changeSet id="011" author="primepay">
+        <sqlFile path="scripts/011-create-wallet-ledger-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 012: scripts/012-create-transaction-status-history-table.sql -->
+    <changeSet id="012" author="primepay">
+        <sqlFile path="scripts/012-create-transaction-status-history-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 013: scripts/013-create-wallet-adjustments-table.sql -->
+    <changeSet id="013" author="primepay">
+        <sqlFile path="scripts/013-create-wallet-adjustments-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 014: scripts/014-create-commission-tables.sql -->
+    <changeSet id="014" author="primepay">
+        <sqlFile path="scripts/014-create-commission-tables.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 015: scripts/015-insert-commission-rules.sql -->
+    <changeSet id="015" author="primepay">
+        <sqlFile path="scripts/015-insert-commission-rules.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 016: scripts/016-create-transaction-limits-table.sql -->
+    <changeSet id="016" author="primepay">
+        <sqlFile path="scripts/016-create-transaction-limits-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 017: scripts/017-create-billers-table.sql -->
+    <changeSet id="017" author="primepay">
+        <sqlFile path="scripts/017-create-billers-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 018: scripts/018-create-bill-fetches-table.sql -->
+    <changeSet id="018" author="primepay">
+        <sqlFile path="scripts/018-create-bill-fetches-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 019: scripts/019-create-gateway-categories-table.sql -->
+    <changeSet id="019" author="primepay">
+        <sqlFile path="scripts/019-create-gateway-categories-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 020: scripts/020-create-payment-sessions-table.sql -->
+    <changeSet id="020" author="primepay">
+        <sqlFile path="scripts/020-create-payment-sessions-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 021: scripts/021-create-beneficiaries-table.sql -->
+    <changeSet id="021" author="primepay">
+        <sqlFile path="scripts/021-create-beneficiaries-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 022: scripts/022-set-gateway-charge-1pct.sql -->
+    <changeSet id="022" author="primepay">
+        <sqlFile path="scripts/022-set-gateway-charge-1pct.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 023: scripts/023-seed-platform-admin.sql (Platform Admin; credentials from Liquibase parameters) -->
+    <changeSet id="023" author="primepay">
+        <sqlFile path="scripts/023-seed-platform-admin.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 024: scripts/024-create-registration-otps-table.sql (public self-registration mobile OTP) -->
+    <changeSet id="024" author="primepay">
+        <sqlFile path="scripts/024-create-registration-otps-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 025: scripts/025-split-commission-wallet.sql (MAIN + COMMISSION wallet per account) -->
+    <changeSet id="025" author="primepay">
+        <sqlFile path="scripts/025-split-commission-wallet.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 026: scripts/026-add-transaction-wallet-source.sql (withdrawal source for history) -->
+    <changeSet id="026" author="primepay">
+        <sqlFile path="scripts/026-add-transaction-wallet-source.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 027: scripts/027-bill-payment-categories.sql (multi-category BBPS operators + accepted test records) -->
+    <changeSet id="027" author="primepay">
+        <sqlFile path="scripts/027-bill-payment-categories.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 028: scripts/028-qr-collection-category.sql (QR pay-in charge category) -->
+    <changeSet id="028" author="primepay">
+        <sqlFile path="scripts/028-qr-collection-category.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 029: scripts/029-pos-collection-category.sql (POS pay-in charge category) -->
+    <changeSet id="029" author="primepay">
+        <sqlFile path="scripts/029-pos-collection-category.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 030: scripts/030-create-support-tickets-table.sql (Help & Support tickets) -->
+    <changeSet id="030" author="primepay">
+        <sqlFile path="scripts/030-create-support-tickets-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 031: scripts/031-recharge-operators.sql (recharge operators on the bill-payment engine) -->
+    <changeSet id="031" author="primepay">
+        <sqlFile path="scripts/031-recharge-operators.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 032: scripts/032-create-fund-requests-table.sql (peer fund requests) -->
+    <changeSet id="032" author="primepay">
+        <sqlFile path="scripts/032-create-fund-requests-table.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
+    <!-- 033: scripts/033-onboarding-kyc-extension.sql (full-brief onboarding KYC fields + OTP verified flag) -->
+    <changeSet id="033" author="primepay">
+        <sqlFile path="scripts/033-onboarding-kyc-extension.sql" relativeToChangelogFile="true" splitStatements="true" endDelimiter=";" stripComments="false" encoding="UTF-8"/>
+    </changeSet>
+
 </databaseChangeLog>

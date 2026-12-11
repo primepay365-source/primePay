@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000" role="img" aria-labelledby="title description">
+  <title id="title">PrimePay application architecture</title>
+  <desc id="description">Architecture diagram showing PrimePay users connecting through a React and Vite frontend to a Spring Boot API, which uses JWT security, services, repositories, Liquibase, and H2 or Oracle databases.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#64748b"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#16a34a"/>
+    </marker>
+    <style>
+      text { font-family: Inter, "Segoe UI", Arial, sans-serif; fill: #172033; }
+      .title { font-size: 30px; font-weight: 750; }
+      .subtitle { font-size: 14px; fill: #526176; }
+      .section { font-size: 17px; font-weight: 700; }
+      .heading { font-size: 15px; font-weight: 700; }
+      .body { font-size: 13px; fill: #425168; }
+      .small { font-size: 11px; fill: #526176; }
+      .tag { font-size: 11px; font-weight: 700; }
+      .flow { font-size: 11px; font-weight: 600; fill: #425168; }
+    </style>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#f4f7fb"/>
+  <text x="50" y="58" class="title">PrimePay | Application Architecture</text>
+  <text x="50" y="84" class="subtitle">Current implementation · Web UI, REST API, identity, onboarding, and persistence</text>
+  <rect x="1324" y="38" width="226" height="34" rx="17" fill="#e2e8f0"/>
+  <circle cx="1344" cy="55" r="5" fill="#16a34a"/>
+  <text x="1357" y="59" class="tag" fill="#334155">CURRENT STATE</text>
+
+  <!-- External users and browser -->
+  <rect x="38" y="150" width="194" height="632" rx="18" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+  <text x="58" y="184" class="section" fill="#5b21b6">Users &amp; client</text>
+  <rect x="56" y="208" width="158" height="209" rx="12" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="74" y="236" class="heading">Business roles</text>
+  <rect x="72" y="252" width="126" height="25" rx="7" fill="#ede9fe"/>
+  <text x="84" y="269" class="small">ADMIN</text>
+  <rect x="72" y="283" width="126" height="25" rx="7" fill="#ede9fe"/>
+  <text x="84" y="300" class="small">SUPER_DISTRIBUTOR</text>
+  <rect x="72" y="314" width="126" height="25" rx="7" fill="#ede9fe"/>
+  <text x="84" y="331" class="small">MASTER_DISTRIBUTOR</text>
+  <rect x="72" y="345" width="126" height="25" rx="7" fill="#ede9fe"/>
+  <text x="84" y="362" class="small">DISTRIBUTOR</text>
+  <rect x="72" y="376" width="126" height="25" rx="7" fill="#ede9fe"/>
+  <text x="84" y="393" class="small">RETAILER</text>
+  <rect x="56" y="438" width="158" height="112" rx="12" fill="#ffffff" stroke="#ddd6fe"/>
+  <text x="74" y="466" class="heading">Web browser</text>
+  <text x="74" y="489" class="body">React application</text>
+  <text x="74" y="509" class="body">localhost:5173 (dev)</text>
+  <text x="74" y="532" class="small">HTTPS in deployment</text>
+  <rect x="56" y="571" width="158" height="174" rx="12" fill="#ede9fe"/>
+  <text x="74" y="600" class="heading">UI capabilities</text>
+  <text x="74" y="625" class="body">Dashboard &amp; profile</text>
+  <text x="74" y="648" class="body">Account hierarchy</text>
+  <text x="74" y="671" class="body">Distributor onboarding</text>
+  <text x="74" y="694" class="body">Wallet &amp; reports*</text>
+  <text x="74" y="722" class="small">*Demo/static screens</text>
+
+  <!-- Frontend boundary -->
+  <rect x="258" y="150" width="368" height="632" rx="18" fill="#ecfeff" stroke="#67e8f9" stroke-width="1.5"/>
+  <rect x="258" y="150" width="368" height="48" rx="18" fill="#cffafe"/>
+  <path d="M258 180 Q258 198 276 198 H608 Q626 198 626 180" fill="#cffafe"/>
+  <text x="280" y="181" class="section" fill="#0e7490">Frontend · React + Vite</text>
+  <rect x="280" y="218" width="324" height="92" rx="12" fill="#ffffff" stroke="#a5f3fc"/>
+  <text x="300" y="246" class="heading">SPA entry &amp; navigation</text>
+  <text x="300" y="269" class="body">BrowserRouter · App routes · Layout</text>
+  <text x="300" y="291" class="small">Login route · authenticated route guard · role guard</text>
+  <rect x="280" y="326" width="324" height="108" rx="12" fill="#ffffff" stroke="#a5f3fc"/>
+  <text x="300" y="354" class="heading">Screens</text>
+  <text x="300" y="378" class="body">Dashboard · Network · onboarding</text>
+  <text x="300" y="401" class="body">Wallet · reports · notifications · profile</text>
+  <text x="300" y="421" class="small">Wallet and reports are demo/static today</text>
+  <rect x="280" y="450" width="324" height="111" rx="12" fill="#ffffff" stroke="#a5f3fc"/>
+  <text x="300" y="478" class="heading">Authentication state</text>
+  <text x="300" y="502" class="body">AuthContext · login/logout</text>
+  <text x="300" y="525" class="body">Session token stored in browser localStorage</text>
+  <text x="300" y="547" class="small">Bearer token attached to protected API requests</text>
+  <rect x="280" y="577" width="324" height="116" rx="12" fill="#cffafe" stroke="#67e8f9"/>
+  <text x="300" y="605" class="heading">API client</text>
+  <text x="300" y="629" class="body">fetch · JSON + multipart FormData</text>
+  <text x="300" y="652" class="body">Default base: /api/v1</text>
+  <text x="300" y="676" class="small">Vite proxies /api to localhost:8080 in development</text>
+  <rect x="280" y="711" width="324" height="48" rx="10" fill="#cffafe"/>
+  <text x="300" y="741" class="small">Vite build → static web assets served to browser</text>
+
+  <!-- Backend boundary -->
+  <rect x="652" y="150" width="503" height="632" rx="18" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+  <rect x="652" y="150" width="503" height="48" rx="18" fill="#dbeafe"/>
+  <path d="M652 180 Q652 198 670 198 H1137 Q1155 198 1155 180" fill="#dbeafe"/>
+  <text x="674" y="181" class="section" fill="#1d4ed8">Backend · Spring Boot 3 / Java 17</text>
+  <rect x="674" y="218" width="459" height="82" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="694" y="246" class="heading">REST API · /api/v1</text>
+  <text x="694" y="270" class="body">AuthController · AccountController · DistributorOnboardingController</text>
+  <text x="694" y="289" class="small">JSON endpoints · multipart onboarding submission</text>
+  <rect x="674" y="316" width="459" height="105" rx="12" fill="#dbeafe" stroke="#93c5fd"/>
+  <text x="694" y="344" class="heading">Spring Security · stateless JWT</text>
+  <text x="694" y="368" class="body">BCrypt password verification · HS256 token issue/validation</text>
+  <text x="694" y="391" class="body">Bearer auth · active account + role/hierarchy checks</text>
+  <text x="694" y="411" class="small">Login is public; other API routes require authentication</text>
+  <rect x="674" y="437" width="220" height="130" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="694" y="465" class="heading">Application services</text>
+  <text x="694" y="489" class="body">AuthService</text>
+  <text x="694" y="511" class="body">AccountService</text>
+  <text x="694" y="533" class="body">DistributorOnboardingService</text>
+  <text x="694" y="553" class="small">Account hierarchy &amp; scoped access</text>
+  <rect x="908" y="437" width="225" height="130" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="928" y="465" class="heading">OTP &amp; API docs</text>
+  <text x="928" y="489" class="body">OTP service: in-memory challenges</text>
+  <text x="928" y="511" class="body">Dev OTP shown in local UI only</text>
+  <text x="928" y="533" class="body">Swagger UI · OpenAPI</text>
+  <text x="928" y="553" class="small">Production OTP provider not configured</text>
+  <rect x="674" y="583" width="459" height="86" rx="12" fill="#ffffff" stroke="#bfdbfe"/>
+  <text x="694" y="611" class="heading">Data access</text>
+  <text x="694" y="635" class="body">Spring Data JPA repositories · account/user/onboarding entities</text>
+  <text x="694" y="656" class="small">Hibernate validates schema · Liquibase applies DB changelog</text>
+  <rect x="674" y="687" width="459" height="72" rx="12" fill="#dbeafe"/>
+  <text x="694" y="715" class="heading">Onboarding stores distributor profile + photo</text>
+  <text x="694" y="739" class="small">Creates a Distributor account and login under the Master Distributor</text>
+
+  <!-- Persistence boundary -->
+  <rect x="1180" y="150" width="382" height="632" rx="18" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <rect x="1180" y="150" width="382" height="48" rx="18" fill="#dcfce7"/>
+  <path d="M1180 180 Q1180 198 1198 198 H1544 Q1562 198 1562 180" fill="#dcfce7"/>
+  <text x="1202" y="181" class="section" fill="#15803d">Persistence &amp; operations</text>
+  <rect x="1202" y="218" width="338" height="124" rx="12" fill="#ffffff" stroke="#bbf7d0"/>
+  <text x="1222" y="246" class="heading">Development database</text>
+  <text x="1222" y="270" class="body">H2 in-memory · Oracle compatibility mode</text>
+  <text x="1222" y="293" class="body">Data resets when the API restarts</text>
+  <text x="1222" y="321" class="small">Local development profile</text>
+  <rect x="1202" y="358" width="338" height="124" rx="12" fill="#ffffff" stroke="#bbf7d0"/>
+  <text x="1222" y="386" class="heading">Deployment database</text>
+  <text x="1222" y="410" class="body">Oracle Database · JDBC</text>
+  <text x="1222" y="433" class="body">Connection via environment variables</text>
+  <text x="1222" y="461" class="small">Non-dev Oracle profile</text>
+  <rect x="1202" y="498" width="338" height="105" rx="12" fill="#dcfce7"/>
+  <text x="1222" y="526" class="heading">Schema management</text>
+  <text x="1222" y="550" class="body">Liquibase master changelog</text>
+  <text x="1222" y="573" class="body">Account · users · onboarding</text>
+  <text x="1222" y="592" class="small">JPA schema validation at startup</text>
+  <rect x="1202" y="619" width="338" height="140" rx="12" fill="#ffffff" stroke="#bbf7d0"/>
+  <text x="1222" y="647" class="heading">Persisted data</text>
+  <text x="1222" y="671" class="body">Agent accounts &amp; parent hierarchy</text>
+  <text x="1222" y="694" class="body">Login users &amp; BCrypt password hashes</text>
+  <text x="1222" y="717" class="body">Distributor onboarding &amp; uploaded photo</text>
+  <text x="1222" y="742" class="small">No wallet / transaction / report API storage yet</text>
+
+  <!-- Data and request flows -->
+  <path d="M214 493 H248" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="215" y="480" class="flow">uses</text>
+  <path d="M626 623 H640 V259 H665" fill="none" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+  <text x="628" y="445" class="flow" transform="rotate(-90 628 445)">HTTP / JSON · Bearer JWT</text>
+  <path d="M674 283 H642 V644 H612" fill="none" stroke="#0e7490" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="643" y="472" class="flow" transform="rotate(90 643 472)">JSON response / JWT</text>
+  <path d="M1133 624 H1170" fill="none" stroke="#16a34a" stroke-width="2.5" marker-end="url(#arrow-green)"/>
+  <text x="1136" y="611" class="flow">JPA</text>
+  <path d="M1133 710 H1168 V550 H1193" fill="none" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-green)"/>
+  <text x="1151" y="637" class="flow" transform="rotate(-90 1151 637)">Liquibase changesets</text>
+
+  <!-- Legend and scope -->
+  <rect x="38" y="812" width="1524" height="132" rx="16" fill="#ffffff" stroke="#dbe3ee"/>
+  <text x="62" y="844" class="heading">How to read this diagram</text>
+  <line x1="62" y1="874" x2="105" y2="874" stroke="#2563eb" stroke-width="2.5" marker-end="url(#arrow-blue)"/>
+  <text x="116" y="878" class="body">Application request / response</text>
+  <line x1="335" y1="874" x2="378" y2="874" stroke="#16a34a" stroke-width="2.5" marker-end="url(#arrow-green)"/>
+  <text x="389" y="878" class="body">Database access / schema updates</text>
+  <rect x="655" y="862" width="18" height="18" rx="4" fill="#cffafe" stroke="#67e8f9"/>
+  <text x="683" y="878" class="body">Frontend</text>
+  <rect x="770" y="862" width="18" height="18" rx="4" fill="#dbeafe" stroke="#93c5fd"/>
+  <text x="798" y="878" class="body">Backend</text>
+  <rect x="886" y="862" width="18" height="18" rx="4" fill="#dcfce7" stroke="#86efac"/>
+  <text x="914" y="878" class="body">Data</text>
+  <text x="62" y="916" class="small">Current functional API scope: login, role-aware account hierarchy, and distributor onboarding. Wallet, transactions, and reporting require defined business contracts and backend endpoints.</text>
+</svg>
