@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/common/PageHeader'
 import { ErrorCard, LoadingCard } from '../../components/common/PageState'
 import { Section } from '../../components/common/Section'
 import { TransactionTable } from '../../components/tables/TransactionTable'
+import { QuickActionCards } from './QuickActionCards'
 import { useApiData } from '../../hooks/useApiData'
 import { useAuth } from '../../hooks/useAuth'
 import { api } from '../../services/api'
@@ -59,7 +60,8 @@ export function DashboardPage() {
       {data && (
         <>
           {/* Super, Master and Distributor: six cards as two rows of three. Retailer: seven cards as four, then three. */}
-          <KpiRow kpis={data.kpis} columns={user.role === 'ADMIN' ? undefined : user.role === 'RETAILER' ? 4 : 3} />
+          <KpiRow kpis={data.kpis} columns={user.role === 'ADMIN' ? undefined : user.role === 'RETAILER' ? 4 : 3} softWallet={user.role === 'SUPER_DISTRIBUTOR'} />
+          {user.role !== 'ADMIN' && <QuickActionCards animated={user.role === 'SUPER_DISTRIBUTOR'} />}
           {data.network.length > 0 && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
               {data.network.length > 0 && (
