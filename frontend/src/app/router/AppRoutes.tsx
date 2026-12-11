@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '../../components/layout/AppLayout'
 import { ChangePasswordPage, ForgotPasswordPage, ProfilePage } from '../../pages/auth/AccountPages'
 import { LoginPage } from '../../pages/auth/LoginPage'
+import { CommissionManagementPage } from '../../pages/commissions/CommissionManagementPage'
 import { CommissionRulesPage } from '../../pages/commissions/CommissionRulesPage'
 import { CommissionStatementPage } from '../../pages/commissions/CommissionStatementPage'
 import { DashboardPage } from '../../pages/dashboard/DashboardPage'
@@ -65,6 +66,7 @@ export function AppRoutes() {
         <Route path="/admin/adjustments" element={only('adjustments', <AdjustmentsPage />)} />
         <Route path="/commissions" element={only('commission', <CommissionRulesPage />)} />
         <Route path="/commissions/statement" element={only('statement', <CommissionStatementPage />)} />
+        <Route path="/commissions/management" element={only('commissionMgmt', <CommissionManagementPage />)} />
         <Route path="/limits" element={only('limits', <LimitsPage />)} />
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/admin/reconciliation" element={only('reconciliation', <ReconciliationPage />)} />

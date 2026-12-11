@@ -46,6 +46,39 @@ export interface FundRequest {
 }
 export interface TransferRecipient { id: number; accountCode: string; displayName: string; role: string }
 
+/** An agent anywhere in the actor's network — the searchable "total agent" list for Add fund. */
+export interface NetworkAgent { id: number; accountCode: string; displayName: string; businessName: string | null; role: string; email: string | null; mobile: string | null }
+
+// ----- Commission management console -----
+export interface CommissionDashboard {
+  totalEarned: number; today: number; thisMonth: number; successfulTransactions: number
+  paid: number; pending: number; unpaid: number; users: number
+}
+export interface CommissionUserRow {
+  accountId: number; accountCode: string; name: string; businessName: string | null; role: string
+  parentName: string | null; parentCode: string | null; totalTransactions: number; successfulTransactions: number
+  totalTransactionAmount: number; commissionRate: string; totalCommission: number; paidCommission: number
+  pendingCommission: number; commissionStatus: string
+}
+export interface CommissionRateInfo { serviceCode: string; calcType: string; rate: number | null; fixedAmount: number | null }
+export interface CommissionDateSummary { date: string; transactions: number; commission: number }
+export interface CommissionSettlement { reference: string; at: string; amount: number; note: string }
+export interface CommissionRef { id: number; code: string; name: string; role: string }
+export interface CommissionUserDetail {
+  accountId: number; accountCode: string; name: string; businessName: string | null; role: string
+  email: string | null; mobile: string | null; status: string; parent: CommissionRef | null; children: CommissionRef[]
+  totalTransactions: number; successfulTransactions: number; totalTransactionAmount: number
+  totalCommission: number; paidCommission: number; pendingCommission: number; commissionStatus: string
+  rates: CommissionRateInfo[]; dateSummary: CommissionDateSummary[]; settlements: CommissionSettlement[]
+}
+export interface CommissionTxnRow {
+  transactionId: number; transactionRef: string; createdAt: string; customer: string | null; transactionType: string
+  transactionAmount: number; transactionStatus: string; commissionPercent: number | null; commissionAmount: number
+  parentLevelCommission: number | null; netCommission: number; commissionStatus: string; settlementDate: string | null; levelRole: string
+}
+export interface CommissionTxnPage { rows: CommissionTxnRow[]; total: number; page: number; size: number }
+export interface CommissionUserPage { rows: CommissionUserRow[]; total: number; page: number; size: number }
+
 export type CardNetwork = 'VISA' | 'MASTERCARD' | 'RUPAY'
 
 export interface PaymentSession {

@@ -75,6 +75,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   // Retailers earn no commission (not in roles). Distributors reach "My commission" from the wallet page, not the
   // sidebar, so it's hidden for the business roles; the Platform Admin keeps the "Commission report" link.
   { key: 'statement', label: (r) => (r === 'ADMIN' ? 'Commission report' : 'My commission'), path: '/commissions/statement', icon: PercentOutlined, roles: NETWORK, hiddenFor: BUSINESS, group: 'wallet' },
+  // Commission management console: pick any user/role and see their earnings + the transactions behind them.
+  { key: 'commissionMgmt', label: 'Commission management', path: '/commissions/management', icon: BalanceOutlined, roles: NETWORK, group: 'wallet' },
   { key: 'reports', label: 'Reports', path: '/reports', icon: AssessmentOutlined, roles: ROLES, group: 'insights' },
   { key: 'pdf', label: 'PDF generation', path: '/pdf-generation', icon: PictureAsPdfOutlined, roles: NETWORK, group: 'insights' },
   { key: 'adjustments', label: 'Adjustments', path: '/admin/adjustments', icon: TuneOutlined, roles: ['ADMIN'], group: 'admin' },

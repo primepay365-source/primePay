@@ -47,7 +47,7 @@ export function TransactionDetailPage() {
     ['Gateway category', t.gatewayCategory],
     ...(t.type === 'ADD_FUNDS' && t.status === 'SUCCESS' ? [['Credited to wallet', money(t.amount - t.fee)] as [string, string]] : []),
     ['Mode', t.payoutMode],
-    ['Bank', t.beneficiaryBank ? `${t.beneficiaryBank} · ${t.beneficiaryIfsc}` : null],
+    ['Bank', t.beneficiaryBank ? (t.beneficiaryIfsc ? `${t.beneficiaryBank} · ${t.beneficiaryIfsc}` : t.beneficiaryBank) : null],
     ['Bank / provider reference', t.externalRef],
     ['Remarks', t.remarks],
     ['Failure reason', t.failureReason],
